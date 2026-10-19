@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <limits>
 #include <map>
 #include <set>
 #include <stdexcept>
@@ -96,6 +97,30 @@ void validate(const Delta& delta) {
     }
 }
 } // namespace
+
+bool ClientView::refresh(const Storage& source, const ClientViewFilter& filter, const Context& context) {
+    Parameters parameters;
+    if (filter.project_parameters) parameters = filter.project_parameters(source, context);
+    Value::Array entries;
+    if (filter.project_item) {
+        for (const auto& item : source.items()) {
+            auto projected = filter.project_item(item, source, context);
+            if (!projected) continue;
+            entries.push_back(item_value({item.id(), std::move(projected->type),
+                                          std::move(projected->item_data), std::move(projected->properties)}));
+        }
+    }
+    Value::Object snapshot{{"version", 4}, {"revision", std::to_string(revision())},
+                           {"parameters", std::move(parameters)}, {"items", std::move(entries)}};
+    // Compare only projected data at the current view revision, never source revision/hash.
+    if (detail::encode_json_value(snapshot) == storage_.to_json()) return false;
+    if (revision() == std::numeric_limits<std::uint64_t>::max())
+        throw std::overflow_error("Client view revision space exhausted");
+    snapshot.at("revision") = std::to_string(revision() + 1);
+    // load_json validates and commits the entire filtered snapshot atomically.
+    storage_.load_json(detail::encode_json_value(snapshot));
+    return true;
+}
 
 std::string Delta::to_json() const {
     validate(*this);

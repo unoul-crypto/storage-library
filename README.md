@@ -7,7 +7,7 @@ interface. Developers own game rules, item presentation, ordering, and actions.
 | --- | --- |
 | `game_storage::game_storage` | Items, parameters, extraction, transfers, and actions; no graphics dependencies |
 | `game_storage::stacks` | Optional quantity, splitting, partial transfer, merging, and stack limits; core dependency only |
-| `game_storage::sync` | Optional revision-checked JSON deltas between storage snapshots; core dependency only |
+| `game_storage::sync` | Optional JSON deltas and filtered client views with independent revisions; core dependency only |
 | `game_storage::ui` | Table layout, scrolling, selection, drag-and-drop events, quantity picker, tooltips, and menus; no rendering API |
 | `game_storage::raylib` | Optional raylib drawing, PNG loading, and input adapter |
 
@@ -89,7 +89,7 @@ cmake --install build/desktop --config Release --prefix install
 ```
 
 ```cmake
-find_package(game_storage 0.11 CONFIG REQUIRED)
+find_package(game_storage 0.12 CONFIG REQUIRED)
 target_link_libraries(my_game PRIVATE game_storage::game_storage)
 ```
 
@@ -285,6 +285,13 @@ saved one, including a possible decrease. The game must identify which storage a
 snapshot belongs to and request a full snapshot when a client's revision does not
 match its expected history. Once the counter reaches its maximum value, further
 data changes throw `std::overflow_error` before mutating storage.
+
+`sync::ClientView` maintains a filtered snapshot with its own revision. Callbacks
+choose visible items, item fields, and storage parameters for a particular client.
+Only changes visible to that client advance the view revision; permission changes
+are checked on every refresh. Use its snapshot for initial loading and its
+read-only storage with `make_delta` for subsequent updates. See the
+[client view example](docs/sync.md#filter-state-for-a-client).
 
 ## Actions
 

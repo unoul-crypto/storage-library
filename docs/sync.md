@@ -6,7 +6,7 @@ produces an incremental `Delta`. It depends only on the core. Enable it with
 synchronization is needed.
 
 ```cmake
-find_package(game_storage 0.11 CONFIG REQUIRED COMPONENTS sync)
+find_package(game_storage 0.12 CONFIG REQUIRED COMPONENTS sync)
 target_link_libraries(my_game PRIVATE game_storage::sync)
 ```
 
@@ -15,9 +15,93 @@ permissions, and decisions about which state is authoritative. This module
 handles state comparison and checked application; it never executes actions or
 game rules on the receiving side.
 
+## Filter state for a client
+
+Use a server-side `sync::ClientView` for each client/storage stream. A
+`ClientViewFilter` explicitly constructs the data that client may receive:
+
+```cpp
+using namespace game_storage;
+
+sync::ClientViewFilter filter;
+filter.project_item = [](const Item& item, const Storage&, const Context& context)
+    -> std::optional<sync::ProjectedItem> {
+    if (item.item_data_value("private") == std::optional<Value>{true} &&
+        !context.at("is_owner").as<bool>())
+        return std::nullopt;
+
+    sync::ProjectedItem result;
+    for (const auto& key : {"name", "png"})
+        if (const auto value = item.item_data_value(key)) result.item_data[key] = *value;
+    if (const auto quantity = item.entry_property("quantity"))
+        result.properties["quantity"] = *quantity;
+    // result.type is empty by default; set a client adapter type if needed.
+    return result;
+};
+filter.project_parameters = [](const Storage& source, const Context&) {
+    Parameters result;
+    if (const auto label = source.parameter("label")) result["label"] = *label;
+    return result;
+};
+
+sync::ClientView view;
+Context permissions{{"is_owner", false}};
+view.refresh(server, filter, permissions); // server is the game's source Storage.
+const std::string initial_snapshot = view.to_json();
+// Send this filtered snapshot to the client, which loads it using Storage::load_json.
+// After acknowledgement, keep the exact filtered baseline:
+Storage confirmed;
+confirmed.load_json(initial_snapshot);
+
+// After data or permissions change, refresh even if server.revision() is unchanged:
+view.refresh(server, filter, permissions);
+const std::string sent_snapshot = view.to_json();
+const auto packet = sync::make_delta(confirmed, view.storage()).to_json();
+// Send packet; apply with the same sync::apply_delta API below.
+// After acknowledgement, advance the baseline to sent_snapshot.
+```
+
+Returning `nullopt` hides an entire item; returning an empty `ProjectedItem` keeps
+its ID visible with empty dictionaries and type. An absent `project_item`
+callback hides all items. An absent `project_parameters` callback exposes no
+storage parameters. Returned dictionaries completely define the client data;
+there is no automatic copy of unreturned fields. They may contain computed
+values and reconstructed nested dictionaries. Returning a whole nested value
+also exposes all of its contents. The source ID and relative item order are
+preserved; the saved adapter type is included only if explicitly returned in
+`ProjectedItem::type`. A client adapter must accept the projected schema.
+
+Each view begins with an empty snapshot at revision 0. `refresh` returns `true`
+and advances that revision once if the visible data or order changes. Hidden
+source changes and identical refreshes return `false` and leave the snapshot,
+revision, and checksums unchanged. Several visible changes in one refresh count
+as one revision. Changing permissions or the supplied filter can advance the view
+without any source mutation. Newly hidden items produce removals; fields omitted
+by a new projection disappear when its updated entries are applied on the client.
+
+Always use the view's `to_json()` and `storage()` for both full snapshots and
+deltas in this stream. Its revisions and checksums describe only the projected
+state. An unfiltered server snapshot is not a valid baseline for a client view.
+`storage()` exposes a read-only reference valid for the view's lifetime; its data
+is replaced on a successful refresh. Copy snapshots through JSON when retaining
+baselines or awaiting acknowledgement. Retain the view across updates; recreating
+it starts a new revision history, requiring a fresh full snapshot and invalidation
+of old pending packets in the game's protocol.
+
+Callbacks receive the source storage and caller-supplied context, are evaluated
+on every refresh, and must not mutate the source or view or reenter `refresh`.
+The view does not retain callbacks or source references. It commits the entire
+projected snapshot only after filtering and validation succeed. Callback errors,
+invalid output, and revision overflow throw and leave the previous view unchanged.
+Refresh successfully before sending data after a permission change; a failed
+refresh still holds the previous permissions' snapshot. The source is never
+changed by the view. Filtering data out of later updates cannot erase information
+that a client has already received.
+
 ## Send an update
 
-Keep a baseline snapshot for each client. A `Storage` can load one from JSON
+For clients allowed to receive the entire source storage, keep a baseline snapshot
+for each client. A `Storage` can load one from JSON
 without sharing mutable data with the server's live storage:
 
 ```cpp
