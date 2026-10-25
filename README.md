@@ -8,6 +8,7 @@ interface. Developers own game rules, item presentation, ordering, and actions.
 | `game_storage::game_storage` | Items, parameters, extraction, transfers, and actions; no graphics dependencies |
 | `game_storage::stacks` | Optional quantity, splitting, partial transfer, merging, and stack limits; core dependency only |
 | `game_storage::sync` | Optional JSON deltas and filtered client views with independent revisions; core dependency only |
+| `game_storage::threading` | Optional mutex-protected storage access and coherent detached snapshots |
 | `game_storage::ui` | Table layout, scrolling, selection, drag-and-drop events, quantity picker, tooltips, and menus; no rendering API |
 | `game_storage::raylib` | Optional raylib drawing, PNG loading, and input adapter |
 
@@ -26,6 +27,7 @@ one shared footer below both tables. The game supplies drawing and input behavio
 - [Core usage example](examples/basic.cpp)
 - [Optional stack operations](docs/stacks.md)
 - [Optional synchronization module](docs/sync.md)
+- [Optional threading module](docs/threading.md)
 - [Two-storage UI example](examples/table.cpp)
 - [Core API](include/game_storage/storage.hpp), [stack API](include/game_storage/stacks.hpp),
   [sync API](include/game_storage/sync.hpp),
@@ -58,6 +60,7 @@ CMake version requested by that checkout (3.25+ for the tested raylib 6.0 checko
 | `GAME_STORAGE_BUILD_UI` | `ON` | Build renderer-independent UI behavior |
 | `GAME_STORAGE_BUILD_STACKS` | `ON` | Build optional stack operations |
 | `GAME_STORAGE_BUILD_SYNC` | `ON` | Build optional revision-checked deltas |
+| `GAME_STORAGE_BUILD_THREADING` | `OFF` | Build protected storage access; enables pthreads in WebAssembly builds |
 | `GAME_STORAGE_BUILD_RAYLIB` | `OFF` | Build the renderer; requires UI and raylib |
 | `GAME_STORAGE_RAYLIB_SOURCE_DIR` | Empty | Use an existing raylib source directory instead of finding an installed package |
 | `GAME_STORAGE_BUILD_TESTS` | `ON` for standalone builds | Build core and enabled UI tests |
@@ -89,7 +92,7 @@ cmake --install build/desktop --config Release --prefix install
 ```
 
 ```cmake
-find_package(game_storage 0.12 CONFIG REQUIRED)
+find_package(game_storage 0.13 CONFIG REQUIRED)
 target_link_libraries(my_game PRIVATE game_storage::game_storage)
 ```
 
@@ -341,6 +344,9 @@ provider. `executed` means the handler returned normally; it is not a transactio
 guarantee for arbitrary game code. Callback exceptions propagate to the caller,
 and earlier changes made by that callback are not rolled back. Concurrent access
 to storage or external state requires application-owned synchronization.
+The optional [threading module](docs/threading.md) provides `SynchronizedStorage`
+for locked callbacks and `StorageSnapshot` for worker-owned processing. The core
+and `ClientView` themselves retain their single-threaded contracts.
 
 ## Browser / WebAssembly
 

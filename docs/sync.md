@@ -167,3 +167,9 @@ and send only authorized state. The game should also cap incoming packet size.
 same timeline. Revisions alone do not identify a storage, so the game must use
 its own stable storage ID in the surrounding protocol. The module is synchronous
 and follows the core's single-threaded usage model.
+
+To prepare filtered updates on a worker while the game changes live storage, use
+the optional [threading module](threading.md). Its `SynchronizedStorage::snapshot()`
+captures a coherent source state; `StorageSnapshot::load_into` restores that state
+into a worker-owned `Storage`. Keep the worker's `ClientView` and client baselines
+across snapshots so their independent revision histories continue.

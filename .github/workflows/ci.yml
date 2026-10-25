@@ -17,7 +17,7 @@ jobs:
         run: git clone --depth 1 --branch 6.0 https://github.com/raysan5/raylib.git raylib
       - name: Configure
         shell: pwsh
-        run: cmake -S . -B build/ci-desktop -G "Visual Studio 18 2026" -A x64 -DGAME_STORAGE_BUILD_RAYLIB=ON -DGAME_STORAGE_RAYLIB_SOURCE_DIR="$PWD/raylib"
+        run: cmake -S . -B build/ci-desktop -G "Visual Studio 18 2026" -A x64 -DGAME_STORAGE_BUILD_RAYLIB=ON -DGAME_STORAGE_BUILD_THREADING=ON -DGAME_STORAGE_RAYLIB_SOURCE_DIR="$PWD/raylib"
       - name: Build
         run: cmake --build build/ci-desktop --config Release --parallel 4
       - name: Test
@@ -40,3 +40,10 @@ jobs:
           emcmake cmake -S . -B build/ci-wasm -G Ninja -DCMAKE_BUILD_TYPE=Release -DPLATFORM=Web -DGAME_STORAGE_BUILD_RAYLIB=ON -DGAME_STORAGE_RAYLIB_SOURCE_DIR="$PWD/raylib"
           cmake --build build/ci-wasm --parallel 4
           ctest --test-dir build/ci-wasm --output-on-failure
+      - name: Build and test WebAssembly pthreads
+        shell: bash
+        run: |
+          source ./emsdk/emsdk_env.sh
+          emcmake cmake -S . -B build/ci-wasm-threaded -G Ninja -DCMAKE_BUILD_TYPE=Release -DGAME_STORAGE_BUILD_THREADING=ON -DGAME_STORAGE_BUILD_UI=OFF -DGAME_STORAGE_BUILD_STACKS=OFF -DGAME_STORAGE_BUILD_EXAMPLES=OFF
+          cmake --build build/ci-wasm-threaded --parallel 4
+          ctest --test-dir build/ci-wasm-threaded --output-on-failure

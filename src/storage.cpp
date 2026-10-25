@@ -1,4 +1,5 @@
 #include "game_storage/storage.hpp"
+#include "storage_serialization.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -207,17 +208,21 @@ bool Storage::replace_item_content(ItemId id, Parameters item_data, Parameters e
     return true;
 }
 std::string Storage::to_json() const {
+    return detail::encode_storage_snapshot(revision_, parameters_, items_);
+}
+std::string detail::encode_storage_snapshot(std::uint64_t revision, const Parameters& parameters,
+                                             const std::vector<Item>& items) {
     Value::Array entries;
-    entries.reserve(items_.size());
-    for (const auto& item : items_) {
+    entries.reserve(items.size());
+    for (const auto& item : items) {
         entries.emplace_back(Value::Object{{"id", std::to_string(item.id())},
                                            {"type", item.adapter_type()},
                                            {"item_data", item.item_data()},
                                            {"properties", item.entry_properties()}});
     }
     return detail::encode_json_value(Value::Object{{"version", 4},
-                                                    {"revision", std::to_string(revision_)},
-                                                    {"parameters", parameters_},
+                                                    {"revision", std::to_string(revision)},
+                                                    {"parameters", parameters},
                                                     {"items", std::move(entries)}});
 }
 void Storage::load_json(std::string_view json) {
