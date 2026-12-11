@@ -7,6 +7,39 @@
 
 namespace game_storage::ui {
 namespace {
+Quantity picker_step(Quantity configured, Quantity maximum) {
+    if (configured > 0) return configured;
+    if (maximum.integer()) return 1;
+    const double count = maximum.as_double();
+    const double spacing = count - std::nextafter(count, 0.0);
+    return std::max(spacing, count > 0.01 ? 0.01 : count / 100);
+}
+
+Quantity step_amount(Quantity current, Quantity maximum, Quantity step, bool increase) {
+    const auto value = current.integer(), limit = maximum.integer(), increment = step.integer();
+    if (value && limit && increment) {
+        if (increase) return *value + std::min(*limit - *value, *increment);
+        return std::max(*increment, *value - *increment);
+    }
+    const double delta = increase ? step.as_double() : -step.as_double();
+    return std::clamp(Quantity(current.as_double() + delta), step, maximum);
+}
+
+Quantity slider_amount(Quantity step, Quantity maximum, double ratio) {
+    if (ratio <= 0) return step;
+    if (ratio >= 1) return maximum;
+    const double position = step.as_double() + (maximum.as_double() - step.as_double()) * ratio;
+    if (!(Quantity(position) < maximum)) return maximum;
+    const auto increment = step.integer(), limit = maximum.integer();
+    if (increment && limit) {
+        const auto count = static_cast<std::int64_t>(position);
+        return std::max(*increment, count - count % *increment);
+    }
+    const double units = position / step.as_double();
+    if (!std::isfinite(units)) return position;
+    return std::clamp(Quantity(std::floor(units) * step.as_double()), step, maximum);
+}
+
 float clamp(float v, float max) { return std::clamp(v, 0.0f, std::max(0.0f, max)); }
 Rect popup(Rect area, Point anchor, float width, float height) {
     width = std::min(width, area.width);
@@ -40,6 +73,8 @@ void View::set_panels(std::vector<Panel> panels) {
     if (panels.size() > 2) throw std::invalid_argument("A view supports at most two storages");
     for (const auto& panel : panels) {
         if (!panel.storage) throw std::invalid_argument("Panel storage is null");
+        if (panel.table.quantity_step < 0 || !std::isfinite(panel.table.quantity_step.as_double()))
+            throw std::invalid_argument("Quantity step must be nonnegative and finite");
         if (!std::isfinite(panel.footer_height) || panel.footer_height < 0)
             throw std::invalid_argument("Panel footer height must be nonnegative and finite");
         for (const auto& column : panel.table.columns)
@@ -196,10 +231,12 @@ const Frame& View::update(Rect bounds, const Input& input, const Context& contex
         q.confirm = {box.x + 12, box.y + box.height - 44, (box.width - 36) / 2, 32};
         q.cancel = {q.confirm.x + q.confirm.width + 12, q.confirm.y, q.confirm.width, 32};
         if (input.left_pressed) {
-            if (q.minus.contains(input.mouse)) pending.value = std::max<std::int64_t>(1, pending.value - 1);
-            else if (q.plus.contains(input.mouse)) pending.value = std::min(pending.maximum, pending.value + 1);
-            else if (q.track.contains(input.mouse)) pending.sliding = true;
-            else if (q.confirm.contains(input.mouse)) {
+            if (q.minus.contains(input.mouse) || q.plus.contains(input.mouse)) {
+                pending.value = step_amount(pending.value, pending.maximum, pending.step,
+                                            q.plus.contains(input.mouse));
+            } else if (q.track.contains(input.mouse)) {
+                pending.sliding = true;
+            } else if (q.confirm.contains(input.mouse)) {
                 pending.drop.quantity = pending.value;
                 last_drop_ = std::move(pending.drop);
                 pending_quantity_.reset();
@@ -218,11 +255,13 @@ const Frame& View::update(Rect bounds, const Input& input, const Context& contex
         if (!input.left_down) pending.sliding = false;
         if (pending.sliding && q.track.width > 0) {
             const auto ratio = std::clamp((input.mouse.x - q.track.x) / q.track.width, 0.0f, 1.0f);
-            pending.value = 1 + static_cast<std::int64_t>(static_cast<long double>(pending.maximum - 1) * ratio);
+            pending.value = slider_amount(pending.step, pending.maximum, ratio);
         }
         q.value = pending.value; q.maximum = pending.maximum;
-        q.thumb = {q.track.x + (q.track.width - 12) * static_cast<float>(pending.value - 1) /
-                       static_cast<float>(std::max<std::int64_t>(1, pending.maximum - 1)),
+        const double range = pending.maximum.as_double() - pending.step.as_double();
+        const double position = range > 0 ? (pending.value.as_double() - pending.step.as_double()) / range
+                                          : (pending.value == pending.maximum ? 1 : 0);
+        q.thumb = {q.track.x + std::max(0.0f, q.track.width - 12) * static_cast<float>(position),
                    q.track.y - 4, 12, 20};
         frame_.quantity = q;
         frame_.captures_pointer = true;
@@ -362,7 +401,11 @@ const Frame& View::update(Rect bounds, const Input& input, const Context& contex
                         if (item) {
                             const auto maximum = panels_[dragging.panel].table.drag_quantity(
                                 *item, *panels_[dragging.panel].storage, context);
-                            if (maximum > 1) pending_quantity_ = PendingQuantity{std::move(drop), maximum, maximum};
+                            Quantity step;
+                            if (maximum > 0 && std::isfinite(maximum.as_double()))
+                                step = picker_step(panels_[dragging.panel].table.quantity_step, maximum);
+                            if (step > 0 && maximum > step)
+                                pending_quantity_ = PendingQuantity{std::move(drop), maximum, maximum, step};
                             else last_drop_ = std::move(drop);
                         }
                     } else last_drop_ = std::move(drop);

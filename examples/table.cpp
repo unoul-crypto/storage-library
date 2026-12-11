@@ -61,8 +61,8 @@ struct Demo {
                 const auto multiplier = context.at("price_multiplier").as<std::int64_t>();
                 return gui::Cell{std::to_string(item.item_data_value("value")->as<std::int64_t>() * multiplier) + " G", {}};
             }},
-            {"QTY", 75, [](const Item& item, const Storage&, const Context&) {
-                return gui::Cell{std::to_string(item.entry_property("quantity")->as<std::int64_t>()), {}};
+            {"QTY", 75, [this](const Item& item, const Storage&, const Context&) {
+                return gui::Cell{stacks.quantity(item).value.to_string(), {}};
             }},
             {"NOTES", 220, [](const Item& item, const Storage&, const Context&) {
                 return gui::Cell{item.item_data_value("inspected") ? "Inspected" : "Unknown properties", {}};
@@ -74,10 +74,10 @@ struct Demo {
             });
             return items;
         };
-        table.tooltip = [](const Item& item, const Storage&, const Context&) {
+        table.tooltip = [this](const Item& item, const Storage&, const Context&) {
             return gui::Tooltip{{item.item_data_value("name")->as<std::string>(),
                                  item.item_data_value("png")->as<std::string>()},
-                                {"Quantity: " + std::to_string(item.entry_property("quantity")->as<std::int64_t>()), {}},
+                                {"Quantity: " + stacks.quantity(item).value.to_string(), {}},
                                 {"Right-click for actions", {}}};
         };
         table.action_label = [](const ActionInfo& action, const Context&) {
@@ -87,7 +87,7 @@ struct Demo {
         };
         table.drag_quantity = [this](const Item& item, const Storage&, const Context&) {
             const auto result = stacks.quantity(item);
-            return result.status == StackStatus::success ? result.value : std::int64_t{1};
+            return result.status == StackStatus::success ? result.value : Quantity{1};
         };
         view.set_panels({{&chest, "01 / CHEST", table, 55}, {&bag, "02 / BACKPACK", table, 55}});
         view.set_shared_footer_height(54);

@@ -105,6 +105,35 @@ void entry_properties() {
           "Item-data removal reports whether a value existed");
 }
 
+void storage_copies() {
+    Storage original({{"label", "Chest"}});
+    Item item({{"nested", Value::Object{{"x", 1}}}}, {{"quantity", 0.75}});
+    original.add(item);
+    original.add(Item());
+    original.set_item_adapter_type(item.id(), "game.fuel");
+    original.set_action_provider([](const Item&, const Storage&, const Context&) {
+        return std::vector<Action>{{{"consume", true, {}},
+            [](Storage& target, ItemId id, const Context&) { target.extract(id); }}};
+    });
+
+    Storage copy = original;
+    Storage assigned({{"old", true}});
+    assigned = original;
+    check(copy.to_json() == original.to_json() && assigned.to_json() == original.to_json(),
+          "Copy and assignment preserve IDs, order, adapter type, quantities and revision");
+    check(copy.transfer_to(item.id(), original) == TransferResult::duplicate_id,
+          "A copied item has the same ID in both storages");
+
+    copy.set_item_data_value(item.id(), "nested", Value::Object{{"x", 2}});
+    assigned.set_parameter("label", "Bag");
+    check(original.item(item.id())->item_data() == item.item_data() &&
+          original.parameter("label") == std::optional<Value>{"Chest"},
+          "Copies own their data");
+    check(assigned.execute_action(item.id(), "consume").status == ActionStatus::executed &&
+          !assigned.contains(item.id()) && original.contains(item.id()) && copy.contains(item.id()),
+          "Copied provider acts on the copy");
+}
+
 void transfers() {
     Storage a, b;
     Item item(Parameters{{"type", "key"}}, Parameters{{"quantity", 2}});
@@ -394,6 +423,7 @@ int main() {
         storage_operations();
         parameters_and_snapshots();
         entry_properties();
+        storage_copies();
         transfers();
         actions();
         callback_errors();

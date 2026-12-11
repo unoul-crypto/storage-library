@@ -6,7 +6,7 @@ never inspect quantities or merge entries automatically. Games that do not need
 stacks can disable `GAME_STORAGE_BUILD_STACKS`.
 
 ```cmake
-find_package(game_storage 0.11 CONFIG REQUIRED COMPONENTS stacks)
+find_package(game_storage 0.14 CONFIG REQUIRED COMPONENTS stacks)
 target_link_libraries(my_game PRIVATE game_storage::stacks)
 ```
 
@@ -36,15 +36,17 @@ StackOperations stacks({
 ```
 
 The quantity property belongs to `entry_properties`. A missing property means one.
-A present quantity must be a positive signed 64-bit integer. Zero, negative values,
-doubles, strings, and other value types produce `StackStatus::invalid_quantity`.
-Operations never repair invalid data implicitly.
+A present quantity must be a positive signed 64-bit integer or a positive finite
+`double`. For example, `{{"quantity", 2.5}}` can represent 2.5 liters. Existing
+integer saves load as before. Other types and nonpositive or nonfinite quantities
+produce `StackStatus::invalid_quantity`.
 
 The callback may compare any item data or entry properties needed by the game.
 Avoid changing storage or external state from it. Other properties do not affect
 compatibility unless the callback checks them.
 The optional third callback returns the maximum quantity for an item; omit it for
-unlimited stacks. It must return a positive value. A nonpositive result reports
+unlimited stacks. It must return a positive finite value and can be fractional.
+An invalid result reports
 `invalid_stack_limit`. The callback can use item data or captured game state.
 
 ## Operations
@@ -59,8 +61,13 @@ auto moved = stacks.transfer_quantity_to(chest, arrows.id(), 1, backpack);
 auto merged = stacks.merge(backpack, moved.item_id, backpack, existing_stack_id);
 ```
 
-`quantity(item)` and `quantity(storage, id)` return `QuantityResult`. All mutating
-operations return `StackResult`: `status` reports the outcome, `item_id` identifies
+`quantity(item)` and `quantity(storage, id)` return `QuantityResult`. Its `value`
+is a `Quantity` that accepts integers and doubles. Use `as_double()` for floating
+point calculations, `integer()` for an exact 64-bit integer when available,
+`to_value()` to store it in a dictionary, and `to_string()` for display.
+The same type represents requested amounts and configured stack limits.
+
+All mutating operations return `StackResult`: `status` reports the outcome, `item_id` identifies
 the created, transferred, or surviving entry, and `extracted` is populated only by
 successful `extract_quantity` calls.
 
@@ -91,7 +98,13 @@ on add or transfer.
 
 `StackStatus` distinguishes missing source/destination entries, invalid amounts,
 invalid or insufficient quantities, incompatible stacks, same-entry/same-storage
-requests, overflow, and duplicate IDs. Callback and allocation exceptions propagate.
+requests, overflow, precision loss, and duplicate IDs. Integer-only arithmetic
+is exact and checks 64-bit overflow. Fractional arithmetic uses binary floating
+point. Full-amount and limit checks allow one representable rounding step for
+fractional inputs, so a remainder such as `0.3 - 0.1` can be extracted as `0.2`.
+Operations report `quantity_precision_loss` if conversion would round a large
+integer input or the arithmetic cannot make the requested change visible in
+the resulting stack. Callback and allocation exceptions propagate.
 
 Before changing storage, partial operations build the new entry and replacement
 dictionaries. Destination insertion finishes before the source quantity changes.

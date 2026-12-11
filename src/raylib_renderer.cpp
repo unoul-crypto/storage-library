@@ -166,7 +166,7 @@ void RaylibRenderer::draw(const Frame& frame, Point mouse) {
     if (frame.quantity) {
         const auto& q = *frame.quantity;
         fill(q.bounds, theme_.popup); outline(q.bounds, theme_.accent);
-        cell({"Quantity: " + std::to_string(q.value) + " / " + std::to_string(q.maximum), {}},
+        cell({"Quantity: " + q.value.to_string() + " / " + q.maximum.to_string(), {}},
              {q.bounds.x + 12, q.bounds.y + 8, q.bounds.width - 24, 32}, q.bounds, theme_.text);
         fill(q.track, theme_.track); fill(q.thumb, theme_.accent);
         for (const auto& button : {q.minus, q.plus, q.confirm, q.cancel}) {

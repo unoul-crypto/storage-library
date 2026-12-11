@@ -76,6 +76,15 @@ void Item::set_parameter(std::string key, Value value) { set_item_data_value(std
 bool Item::remove_parameter(const std::string& key) { return remove_item_data_value(key); }
 
 Storage::Storage(Parameters parameters) : parameters_(std::move(parameters)) {}
+Storage& Storage::operator=(const Storage& other) {
+    if (this == &other) return *this;
+    Storage copy(other);
+    items_.swap(copy.items_);
+    parameters_.swap(copy.parameters_);
+    std::swap(revision_, copy.revision_);
+    action_provider_.swap(copy.action_provider_);
+    return *this;
+}
 void Storage::ensure_revision_available() const {
     if (revision_ == std::numeric_limits<std::uint64_t>::max())
         throw std::overflow_error("Storage revision space exhausted");

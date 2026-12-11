@@ -1,6 +1,6 @@
 #pragma once
 
-#include "storage.hpp"
+#include "quantity.hpp"
 
 namespace game_storage {
 
@@ -18,12 +18,13 @@ enum class StackStatus {
     quantity_overflow,
     duplicate_id,
     stack_limit_exceeded,
-    invalid_stack_limit
+    invalid_stack_limit,
+    quantity_precision_loss
 };
 
 struct QuantityResult {
     StackStatus status = StackStatus::success;
-    std::int64_t value = 0;
+    Quantity value = 0;
 };
 
 struct StackResult {
@@ -37,7 +38,7 @@ struct StackResult {
 };
 
 using StackPredicate = std::function<bool(const Item&, const Item&)>;
-using StackLimit = std::function<std::int64_t(const Item&)>;
+using StackLimit = std::function<Quantity(const Item&)>;
 
 struct StackConfig {
     StackPredicate can_stack;
@@ -50,23 +51,25 @@ class StackOperations {
 public:
     explicit StackOperations(StackConfig config);
 
-    // A missing quantity property means one. Present values must be positive int64.
+    // A missing property means one. Present values must be positive and finite.
     QuantityResult quantity(const Item& item) const;
     QuantityResult quantity(const Storage& storage, ItemId id) const;
     QuantityResult max_quantity(const Item& item) const;
 
     // Full extraction preserves the original ID; partial extraction creates a new ID.
-    StackResult extract_quantity(Storage& storage, ItemId id, std::int64_t amount) const;
+    StackResult extract_quantity(Storage& storage, ItemId id, Quantity amount) const;
     // Splits a strict subset into a second entry in the same storage.
-    StackResult split(Storage& storage, ItemId id, std::int64_t amount) const;
+    StackResult split(Storage& storage, ItemId id, Quantity amount) const;
     // Full transfer preserves the original ID; partial transfer creates a new ID.
-    StackResult transfer_quantity_to(Storage& source, ItemId id, std::int64_t amount,
+    StackResult transfer_quantity_to(Storage& source, ItemId id, Quantity amount,
                                      Storage& destination) const;
     // Moves all of source_id into destination_id after can_stack approves them.
     StackResult merge(Storage& source, ItemId source_id,
                       Storage& destination, ItemId destination_id) const;
 
 private:
+    StackResult move_part(Storage& storage, const Item& source, Quantity total,
+                          Quantity amount, Storage* destination) const;
     StackConfig config_;
 };
 

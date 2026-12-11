@@ -92,7 +92,7 @@ cmake --install build/desktop --config Release --prefix install
 ```
 
 ```cmake
-find_package(game_storage 0.13 CONFIG REQUIRED)
+find_package(game_storage 0.14 CONFIG REQUIRED)
 target_link_libraries(my_game PRIVATE game_storage::game_storage)
 ```
 
@@ -154,8 +154,12 @@ auto removed = bag.extract(sword.id()); // optional<Item>
 - Missing lookups return `std::nullopt`, distinct from a present `Value(nullptr)`.
   Parameter setters insert or replace. Removal returns false if the item or key
   is absent; setting a parameter on a missing item returns false.
-- Storage objects cannot be copied or moved; use owning pointers when dynamic
-  ownership is needed. Obtain item snapshots explicitly through `items()`.
+- Copy a storage with `Storage copy = chest;` or with copy assignment. Copies
+  have independent parameters and entries and preserve item order, IDs, adapter
+  types, revision, and the action provider. References captured by the provider
+  still refer to the same external objects. Use `Item::new_instance()` if you
+  need a second item with a fresh ID that can coexist with the original in one
+  storage. Give independently changing copies separate network identities.
 
 ## Custom game classes
 

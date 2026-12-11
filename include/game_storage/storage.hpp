@@ -121,9 +121,9 @@ public:
     explicit Storage(Parameters parameters = {});
     Storage(std::initializer_list<Parameters::value_type> parameters)
         : Storage(Parameters(parameters)) {}
-    // Storage has identity: avoid accidental copies containing the same items.
-    Storage(const Storage&) = delete;
-    Storage& operator=(const Storage&) = delete;
+    // Copies own their data and preserve item IDs, revision, and action provider.
+    Storage(const Storage&) = default;
+    Storage& operator=(const Storage& other);
     Storage(Storage&&) = delete;
     Storage& operator=(Storage&&) = delete;
 

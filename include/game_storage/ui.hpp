@@ -1,6 +1,6 @@
 #pragma once
 
-#include "storage.hpp"
+#include "quantity.hpp"
 #include <set>
 
 namespace game_storage::ui {
@@ -25,8 +25,10 @@ struct TableConfig {
     std::function<std::vector<Item>(std::vector<Item>, const Context&)> order;
     std::function<Tooltip(const Item&, const Storage&, const Context&)> tooltip;
     std::function<std::string(const ActionInfo&, const Context&)> action_label;
-    // Optional stack size for a single dragged row. Values <= 1 skip the picker.
-    std::function<std::int64_t(const Item&, const Storage&, const Context&)> drag_quantity;
+    // Optional stack size for a single dragged row. Values at or below the step skip the picker.
+    std::function<Quantity(const Item&, const Storage&, const Context&)> drag_quantity;
+    // Zero chooses the default step for the quantity. Set a positive step for measured goods.
+    Quantity quantity_step = 0;
 };
 struct Panel {
     Storage* storage = nullptr; // Must outlive the view and its update calls.
@@ -76,7 +78,7 @@ struct DragFrame {
 };
 struct QuantityFrame {
     Rect bounds, minus, plus, track, thumb, confirm, cancel;
-    std::int64_t value = 1, maximum = 1;
+    Quantity value = 1, maximum = 1;
 };
 struct Frame {
     std::vector<PanelFrame> panels;
@@ -92,7 +94,7 @@ struct DropEvent {
     std::size_t source_panel, destination_panel;
     std::vector<ItemId> items;
     std::optional<ItemId> target_item;
-    std::optional<std::int64_t> quantity; // Set for a single stack after confirmation.
+    std::optional<Quantity> quantity; // Set for a single stack after confirmation.
 };
 
 // No window, graphics API, asset loading, or game loop ownership.
@@ -117,7 +119,7 @@ private:
     struct Target { std::size_t panel; ItemId item; };
     struct Drag { std::size_t panel; bool horizontal; float offset; };
     struct ItemDrag { std::size_t panel; Point origin; std::vector<ItemId> items; bool active = false; };
-    struct PendingQuantity { DropEvent drop; std::int64_t value, maximum; bool sliding = false; };
+    struct PendingQuantity { DropEvent drop; Quantity value, maximum, step; bool sliding = false; };
     Metrics metrics_;
     float shared_footer_height_ = 0;
     std::vector<Panel> panels_;

@@ -10,7 +10,7 @@ void check(bool condition, const char* message) {
     ++checks;
     if (!condition) throw std::runtime_error(message);
 }
-Item stack(std::string type, std::int64_t quantity) {
+Item stack(std::string type, Value quantity) {
     return Item(Parameters{{"type", std::move(type)}}, Parameters{{"quantity", quantity}});
 }
 StackOperations operations() {
@@ -26,8 +26,8 @@ void quantities_and_cloning() {
           "Missing quantity means one");
     single.set_entry_property("quantity", 0);
     check(stacks.quantity(single).status == StackStatus::invalid_quantity, "Zero quantity rejected");
-    single.set_entry_property("quantity", 1.0);
-    check(stacks.quantity(single).status == StackStatus::invalid_quantity, "Non-integer quantity rejected");
+    single.set_entry_property("quantity", std::numeric_limits<double>::infinity());
+    check(stacks.quantity(single).status == StackStatus::invalid_quantity, "Infinite quantity rejected");
     Item original = stack("coin", 4);
     original.set_item_data_value("nested", Value::Object{{"x", 1}});
     original.set_entry_property("slot", 2);
@@ -145,11 +145,55 @@ void limits() {
     check(invalid_limit.max_quantity(two).status == StackStatus::invalid_stack_limit,
           "Nonpositive maximum is reported");
 }
+void fractional_quantities() {
+    StackOperations stacks({[](const Item&, const Item&) { return true; }, "quantity",
+                            [](const Item&) { return 1.5; }});
+    Storage source, destination;
+    Item fuel = stack("fuel", 2);
+    source.add(fuel);
+    const auto split = stacks.split(source, fuel.id(), 0.75);
+    const auto taken = stacks.extract_quantity(source, fuel.id(), 0.25);
+    check(split.status == StackStatus::success && taken.status == StackStatus::success &&
+          stacks.quantity(*taken.extracted).value == 0.25 &&
+          stacks.quantity(source, fuel.id()).value == 1, "Split and extract fractional amounts from a whole stack");
+
+    const auto moved = stacks.transfer_quantity_to(source, split.item_id, 0.5, destination);
+    const auto full = stacks.transfer_quantity_to(source, split.item_id, 0.25, destination);
+    check(moved.status == StackStatus::success && full.item_id == split.item_id &&
+          stacks.quantity(destination, moved.item_id).value == 0.5 &&
+          stacks.quantity(destination, full.item_id).value == 0.25 && !source.contains(split.item_id),
+          "Partial and full fractional transfers preserve quantities and identity rules");
+    check(stacks.merge(source, fuel.id(), destination, moved.item_id).status == StackStatus::success &&
+          stacks.merge(destination, full.item_id, destination, moved.item_id).status ==
+              StackStatus::stack_limit_exceeded, "Fractional limits apply to mixed merges");
+    Storage restored;
+    restored.load_json(destination.to_json());
+    check(stacks.quantity(restored, moved.item_id).value == 1.5 &&
+          stacks.quantity(restored, full.item_id).value == 0.25, "Fractional quantities survive JSON round trip");
+    check(stacks.split(restored, moved.item_id, std::numeric_limits<double>::quiet_NaN()).status ==
+          StackStatus::invalid_amount, "NaN amount is rejected");
+
+    Item decimal = stack("fuel", 0.3);
+    source.add(decimal);
+    stacks.extract_quantity(source, decimal.id(), 0.1);
+    const auto rest = stacks.extract_quantity(source, decimal.id(), 0.2);
+    check(rest.status == StackStatus::success && rest.item_id == decimal.id() && !source.contains(decimal.id()),
+          "One rounding step does not prevent extracting the whole stack");
+
+    auto unlimited = operations();
+    Item large = stack("fuel", std::numeric_limits<std::int64_t>::max());
+    source.add(large);
+    const auto before = source.revision();
+    check(unlimited.split(source, large.id(), 0.25).status == StackStatus::quantity_precision_loss &&
+          source.revision() == before && unlimited.quantity(source, large.id()).value.integer() ==
+              std::numeric_limits<std::int64_t>::max(), "Fractional operation cannot silently round large integers");
+}
 }
 
 int main() {
     try {
         quantities_and_cloning(); extraction_and_split(); transfers_and_merges(); validation(); limits();
+        fractional_quantities();
         std::cout << "Passed " << checks << " stack checks\n";
         return 0;
     } catch (const std::exception& error) {

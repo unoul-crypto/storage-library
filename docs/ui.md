@@ -252,12 +252,16 @@ are single-threaded and synchronous. Avoid reentrant updates from callbacks.
   destination row ID. Releasing elsewhere or pressing Escape cancels it. The view
   does not change either storage; the game handles the event and can reject any
   transfer according to its own rules.
-- Set `TableConfig::drag_quantity` to return the current quantity for a row. When
-  a single dragged row has more than one, the built-in picker opens after the drop.
-  Its slider and +/- buttons choose 1 through that quantity. Confirming (or Enter)
+- Set `TableConfig::drag_quantity` to return the current quantity for a row. The
+  built-in picker opens for a single dragged row when its quantity exceeds the
+  picker step. The slider and +/- buttons choose an amount between the step and
+  the full quantity. Set `TableConfig::quantity_step` for your game's units, for
+  example `0.25` for quarter liters. The default is 1 for whole quantities and
+  adapts to fractional quantities. Confirming (or Enter)
   emits `DropEvent::quantity`; Cancel or Escape emits nothing. Group drags always
   request the full entries, leaving per-item choices to the game. A missing
-  callback skips the picker and leaves `DropEvent::quantity` empty.
+  callback skips the picker and leaves `DropEvent::quantity` empty. The frame and
+  drop event use `Quantity`, the same type accepted by stack operations.
 
 For example, a game can route a drop through the optional stack operations module:
 

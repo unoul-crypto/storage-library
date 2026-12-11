@@ -325,15 +325,18 @@ void custom_regions() {
     check(frame.shared_footer.height == 0 && !frame.captures_pointer,
           "Closed view has no shared region or pointer capture");
 }
-void drag_and_quantity() {
+void drag_and_quantity(bool fractional = false) {
     Storage a, b;
-    Item first({{"name", "stack"}}, {{"quantity", 5}}), second({{"name", "single"}});
+    const Quantity maximum = fractional ? Quantity{0.75} : Quantity{5};
+    const Quantity step = fractional ? Quantity{0.25} : Quantity{1};
+    const Quantity reduced = fractional ? Quantity{0.5} : Quantity{4};
+    Item first({{"name", "stack"}}), second({{"name", "single"}});
     a.add(first); a.add(second);
     auto table = config();
-    table.drag_quantity = [](const Item& item, const Storage&, const Context&) {
-        const auto value = item.entry_property("quantity");
-        return value ? value->as<std::int64_t>() : std::int64_t{1};
+    table.drag_quantity = [id = first.id(), maximum](const Item& item, const Storage&, const Context&) {
+        return item.id() == id ? maximum : Quantity{1};
     };
+    if (fractional) table.quantity_step = step;
     gui::View view;
     view.set_panels({{&a, "A", table}, {&b, "B", table}});
     const gui::Rect bounds{0, 0, 800, 400};
@@ -351,14 +354,21 @@ void drag_and_quantity() {
     frame = view.update(bounds, input, context);
     check(!view.last_drop() && a.size() == 2 && b.size() == 0, "Drop waits for quantity choice without moving data");
     input = {}; frame = view.update(bounds, input, context);
-    check(frame.quantity && frame.quantity->maximum == 5 && frame.quantity->value == 5,
+    check(frame.quantity && frame.quantity->maximum == maximum && frame.quantity->value == maximum,
           "Single stack opens quantity picker");
     input.mouse = center(frame.quantity->minus); input.left_pressed = true;
     frame = view.update(bounds, input, context);
-    check(frame.quantity && frame.quantity->value == 4, "Quantity can be decremented");
+    check(frame.quantity && frame.quantity->value == reduced, "Quantity can be decremented");
+    if (fractional) {
+        input = {};
+        input.mouse = center(frame.quantity->track);
+        input.left_pressed = input.left_down = true;
+        frame = view.update(bounds, input, context);
+        check(frame.quantity && frame.quantity->value == reduced, "Slider can select a fractional amount");
+    }
     input = {}; input.mouse = center(frame.quantity->confirm); input.left_pressed = true;
     view.update(bounds, input, context);
-    check(view.last_drop() && view.last_drop()->quantity == 4 && view.last_drop()->source_panel == 0 &&
+    check(view.last_drop() && view.last_drop()->quantity == reduced && view.last_drop()->source_panel == 0 &&
           view.last_drop()->destination_panel == 1, "Confirmed amount arrives in drop event");
     check(a.size() == 2 && b.size() == 0, "UI never mutates storages");
     view.update(bounds, {}, context);
@@ -395,7 +405,7 @@ void drag_and_quantity() {
 }
 int main() {
     try { interaction(); menus(); ordering_and_validation(); multiple_selection_and_actions();
-          range_across_scrolled_rows(); custom_regions(); drag_and_quantity(); }
+          range_across_scrolled_rows(); custom_regions(); drag_and_quantity(); drag_and_quantity(true); }
     catch (const std::exception& error) { std::cerr << "Check " << checks << ": " << error.what() << '\n'; return 1; }
     std::cout << "Passed " << checks << " UI checks\n";
 }
