@@ -1,0 +1,59 @@
+#pragma once
+
+#include "storage.hpp"
+
+namespace game_storage {
+
+struct QuickAccessTarget {
+    std::string storage_key;
+    ItemId item = 0;
+
+    friend bool operator==(const QuickAccessTarget& a, const QuickAccessTarget& b) {
+        return a.item == b.item && a.storage_key == b.storage_key;
+    }
+};
+
+struct QuickAccessBinding {
+    QuickAccessTarget target;
+    std::string action_id;
+};
+
+struct QuickAccessState {
+    ActionResult result{ActionStatus::action_not_found, {}};
+    std::optional<Item> item;
+    std::optional<ActionInfo> action;
+};
+
+// Game-owned slots, independent of the table, input system, and renderer.
+// Callbacks follow the core's single-threaded, non-reentrant contract.
+class QuickAccess {
+public:
+    using Resolver = std::function<Storage*(const std::string&, const Context&)>;
+    using ActionFilter = std::function<bool(const Item&, const Storage&, const ActionInfo&, const Context&)>;
+
+    QuickAccess(std::size_t slots, Resolver resolve, ActionFilter filter = {});
+    std::size_t size() const noexcept { return slots_.size(); }
+    // Slot indices are zero-based. Out-of-range indices throw std::out_of_range.
+    std::optional<QuickAccessBinding> binding(std::size_t slot) const;
+    // Replaces a slot only when the chosen action is eligible and enabled.
+    bool bind(std::size_t slot, QuickAccessBinding binding, const Context& context = {});
+    void clear(std::size_t slot);
+    // Restore saved bindings, including temporarily unavailable ones.
+    void restore(std::size_t slot, QuickAccessBinding binding);
+    // For example, redirect bindings after a merge. Keeps the assigned action.
+    void remap(const QuickAccessTarget& from, const QuickAccessTarget& to);
+
+    Storage* resolve(const QuickAccessTarget& target, const Context& context = {}) const;
+    ActionList choices(const QuickAccessTarget& target, const Context& context = {}) const;
+    QuickAccessState inspect(std::size_t slot, const Context& context = {}) const;
+    ActionResult activate(std::size_t slot, const Context& context = {}) const;
+
+private:
+    QuickAccessState inspect_binding(const QuickAccessBinding& binding, const Storage& storage,
+                                     const Context& context) const;
+    Resolver resolve_;
+    ActionFilter filter_;
+    std::vector<std::optional<QuickAccessBinding>> slots_;
+};
+
+} // namespace game_storage

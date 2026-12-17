@@ -84,7 +84,8 @@ void View::set_panels(std::vector<Panel> panels) {
     panels_ = std::move(panels);
     states_.assign(panels_.size(), {});
     hover_.reset(); menu_.reset(); drag_.reset(); item_drag_.reset(); pending_quantity_.reset();
-    last_action_.reset(); last_actions_.clear(); last_drop_.reset();
+    quick_menu_.reset();
+    last_action_.reset(); last_actions_.clear(); last_drop_.reset(); last_quick_actions_.clear();
     hover_time_ = 0; menu_offset_ = 0; frame_ = {};
 }
 void View::set_shared_footer_height(float height) {
@@ -92,10 +93,20 @@ void View::set_shared_footer_height(float height) {
         throw std::invalid_argument("Shared footer height must be nonnegative and finite");
     shared_footer_height_ = height;
 }
+void View::set_quick_bar(QuickBarConfig config) {
+    if (!std::isfinite(config.height) || config.height <= 0)
+        throw std::invalid_argument("Quick access bar height must be positive and finite");
+    quick_bar_ = std::move(config);
+    if (quick_menu_) frame_.menu.reset();
+    quick_menu_.reset();
+    frame_.quick_bar.reset();
+    last_quick_actions_.clear();
+}
 void View::layout(Rect bounds, const Context& context) {
     frame_.panels.clear();
     frame_.shared_footer = {};
     if (panels_.empty()) return;
+    if (frame_.quick_bar) bounds.height -= frame_.quick_bar->bounds.height;
     const float shared_height = std::min(shared_footer_height_, bounds.height);
     const float panel_height = bounds.height - shared_height;
     frame_.shared_footer = {bounds.x, bounds.y + panel_height, bounds.width, shared_height};
@@ -188,8 +199,16 @@ void View::layout_menu(Rect bounds, const Context& context) {
             }
         }
     }
-    const auto slots = std::max<std::size_t>(1, static_cast<std::size_t>(bounds.height / metrics_.menu_row_height));
-    const auto count = actions.size();
+    std::vector<MenuEntry> entries;
+    for (const auto& action : actions)
+        entries.push_back({{}, action, panel.table.action_label ? panel.table.action_label(action, context) : action.id});
+    place_menu(bounds, std::move(entries));
+}
+void View::place_menu(Rect bounds, std::vector<MenuEntry> entries) {
+    const auto count = entries.size();
+    const auto slots = static_cast<std::size_t>(std::clamp(
+        static_cast<double>(bounds.height) / metrics_.menu_row_height, 1.0,
+        static_cast<double>(std::max<std::size_t>(1, count))));
     menu_offset_ = std::min(menu_offset_, count > slots ? count - slots : 0);
     const auto visible = std::min(slots, count);
     MenuFrame f;
@@ -197,10 +216,11 @@ void View::layout_menu(Rect bounds, const Context& context) {
                      static_cast<float>(std::max<std::size_t>(1, visible)) * metrics_.menu_row_height);
     f.more_above = menu_offset_ > 0; f.more_below = menu_offset_ + visible < count;
     for (std::size_t i = 0; i < visible; ++i) {
-        const auto& action = actions[menu_offset_ + i];
-        f.entries.push_back({{f.bounds.x, f.bounds.y + static_cast<float>(i) * metrics_.menu_row_height,
-                              f.bounds.width, std::min(metrics_.menu_row_height, f.bounds.height - static_cast<float>(i) * metrics_.menu_row_height)},
-                             action, panel.table.action_label ? panel.table.action_label(action, context) : action.id});
+        auto& entry = entries[menu_offset_ + i];
+        const float row_y = static_cast<float>(i) * metrics_.menu_row_height;
+        entry.bounds = {f.bounds.x, f.bounds.y + row_y, f.bounds.width,
+                        std::min(metrics_.menu_row_height, f.bounds.height - row_y)};
+        f.entries.push_back(std::move(entry));
     }
     frame_.menu = std::move(f);
 }
@@ -210,13 +230,16 @@ const Frame& View::update(Rect bounds, const Input& input, const Context& contex
         if (!std::isfinite(v)) throw std::invalid_argument("UI input must be finite");
     bounds.width = std::max(0.0f, bounds.width); bounds.height = std::max(0.0f, bounds.height);
     frame_.tooltip.reset(); frame_.drag.reset(); frame_.quantity.reset();
-    last_action_.reset(); last_actions_.clear(); last_drop_.reset();
-    frame_.captures_pointer = (!panels_.empty() && bounds.contains(input.mouse)) || menu_.has_value() ||
+    last_action_.reset(); last_actions_.clear(); last_drop_.reset(); last_quick_actions_.clear();
+    layout_quick_bar(bounds, context);
+    frame_.captures_pointer = ((!panels_.empty() || frame_.quick_bar) && bounds.contains(input.mouse)) ||
+                              menu_.has_value() || quick_menu_.has_value() ||
                               drag_.has_value() || item_drag_.has_value() || pending_quantity_.has_value();
     layout(bounds, context);
     if (input.escape) {
         menu_.reset(); hover_.reset(); hover_time_ = 0; drag_.reset();
         item_drag_.reset(); pending_quantity_.reset();
+        quick_menu_.reset();
     }
     if (pending_quantity_) {
         auto& pending = *pending_quantity_;
@@ -267,6 +290,7 @@ const Frame& View::update(Rect bounds, const Input& input, const Context& contex
         frame_.captures_pointer = true;
         return frame_;
     }
+    if (handle_quick_input(bounds, input, context)) return frame_;
     layout_menu(bounds, context);
     if (menu_ && frame_.menu) {
         hover_.reset(); hover_time_ = 0;
@@ -290,6 +314,7 @@ const Frame& View::update(Rect bounds, const Input& input, const Context& contex
                         if (result.status != ActionStatus::disabled) close_menu = true;
                     }
                     if (close_menu) menu_.reset();
+                    layout_quick_bar(bounds, context);
                     layout(bounds, context); layout_menu(bounds, context);
                     break;
                 }
@@ -379,9 +404,12 @@ const Frame& View::update(Rect bounds, const Input& input, const Context& contex
     if (item_drag_) {
         auto& dragging = *item_drag_;
         const float dx = input.mouse.x - dragging.origin.x, dy = input.mouse.y - dragging.origin.y;
-        if (input.left_down && dx * dx + dy * dy >= 36) dragging.active = true;
+        if ((input.left_down || input.left_released) && dx * dx + dy * dy >= 36) dragging.active = true;
         if (dragging.active) {
-            DragFrame visual{dragging.panel, dragging.items, input.mouse, {}, {}};
+            DragFrame visual{dragging.panel, dragging.items, input.mouse, {}, {}, {}};
+            const auto quick_slot = hit_quick_slot(input.mouse);
+            if (dragging.items.size() == 1 && !panels_[dragging.panel].storage_key.empty())
+                visual.quick_slot = quick_slot;
             for (std::size_t p = 0; p < frame_.panels.size(); ++p) {
                 if (!frame_.panels[p].body.contains(input.mouse)) continue;
                 visual.destination_panel = p;
@@ -392,7 +420,11 @@ const Frame& View::update(Rect bounds, const Input& input, const Context& contex
             frame_.drag = visual;
             frame_.tooltip.reset(); hover_time_ = 0;
             if (input.left_released || !input.left_down) {
-                if (visual.destination_panel && *visual.destination_panel != dragging.panel &&
+                if (visual.quick_slot) {
+                    assign_quick_slot(*visual.quick_slot, dragging, input.mouse, context);
+                    layout_quick_bar(bounds, context);
+                    layout_quick_menu(bounds, context);
+                } else if (visual.destination_panel && *visual.destination_panel != dragging.panel &&
                     !dragging.items.empty()) {
                     DropEvent drop{dragging.panel, *visual.destination_panel, dragging.items,
                                    visual.target_item, {}};

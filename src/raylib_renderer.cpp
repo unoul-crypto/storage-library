@@ -83,12 +83,19 @@ void RaylibRenderer::cell(const Cell& content, Rect bounds, Rect clip, Color col
 Input RaylibRenderer::poll_input() {
     const auto mouse = GetMousePosition();
     const auto wheel = GetMouseWheelMoveV();
-    return {{mouse.x, mouse.y}, wheel.y, wheel.x, GetFrameTime(),
-            IsMouseButtonPressed(MOUSE_BUTTON_LEFT), IsMouseButtonDown(MOUSE_BUTTON_LEFT),
-            IsMouseButtonPressed(MOUSE_BUTTON_RIGHT), IsKeyPressed(KEY_ESCAPE),
-            IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL),
-            IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT),
-            IsMouseButtonReleased(MOUSE_BUTTON_LEFT), IsKeyPressed(KEY_ENTER)};
+    Input input{{mouse.x, mouse.y}, wheel.y, wheel.x, GetFrameTime(),
+                IsMouseButtonPressed(MOUSE_BUTTON_LEFT), IsMouseButtonDown(MOUSE_BUTTON_LEFT),
+                IsMouseButtonPressed(MOUSE_BUTTON_RIGHT), IsKeyPressed(KEY_ESCAPE),
+                IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL),
+                IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT),
+                IsMouseButtonReleased(MOUSE_BUTTON_LEFT), IsKeyPressed(KEY_ENTER), {}};
+    if (!input.ctrl) {
+        constexpr int keys[] = {KEY_ONE, KEY_TWO, KEY_THREE, KEY_FOUR, KEY_FIVE,
+                                KEY_SIX, KEY_SEVEN, KEY_EIGHT, KEY_NINE, KEY_ZERO};
+        for (std::size_t i = 0; i < sizeof(keys) / sizeof(*keys); ++i)
+            if (IsKeyPressed(keys[i])) input.quick_slots_pressed.push_back(i);
+    }
+    return input;
 }
 void RaylibRenderer::custom(std::optional<std::size_t> panel, Rect bounds) {
     if (bounds.height <= 0) return;
@@ -132,6 +139,23 @@ void RaylibRenderer::draw(const Frame& frame, Point mouse) {
         custom(std::nullopt, frame.shared_footer);
         outline(frame.shared_footer, theme_.border);
     }
+    if (frame.quick_bar) {
+        const auto& bar = *frame.quick_bar;
+        fill(bar.bounds, theme_.track);
+        for (const auto& slot : bar.slots) {
+            const bool ready = slot.binding && slot.availability.status == ActionStatus::ready;
+            fill(slot.bounds, ready && slot.bounds.contains(mouse) ? theme_.hover : theme_.header);
+            outline(slot.bounds, theme_.border);
+            const auto& r = slot.bounds;
+            const float top = std::min(32.0f, r.height * 0.55f);
+            const std::string label = slot.binding ? slot.item.text : "Empty";
+            const std::string key = slot.key_label.empty() ? "" : "[" + slot.key_label + "] ";
+            cell({key + label, slot.item.png}, {r.x, r.y, r.width, top},
+                 bar.bounds, ready ? theme_.text : theme_.muted);
+            cell({slot.action_label, {}}, {r.x, r.y + top, r.width, r.height - top},
+                 bar.bounds, ready ? theme_.accent : theme_.muted);
+        }
+    }
     if (frame.tooltip) {
         const auto& tip = *frame.tooltip;
         fill({tip.bounds.x + 4, tip.bounds.y + 4, tip.bounds.width, tip.bounds.height}, {0, 0, 0, 90});
@@ -158,6 +182,8 @@ void RaylibRenderer::draw(const Frame& frame, Point mouse) {
     if (frame.drag) {
         const auto& drag = *frame.drag;
         if (drag.destination_panel) outline(frame.panels[*drag.destination_panel].body, theme_.accent);
+        if (drag.quick_slot && frame.quick_bar)
+            outline(frame.quick_bar->slots[*drag.quick_slot].bounds, theme_.accent);
         const std::string label = std::to_string(drag.items.size()) + " item(s)";
         const Rect badge{drag.pointer.x + 14, drag.pointer.y + 14, 130, 30};
         fill(badge, theme_.popup); outline(badge, theme_.accent);

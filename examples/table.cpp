@@ -16,6 +16,13 @@ gui::Rect move_button(gui::Rect footer) {
 
 struct Demo {
     Storage chest, bag;
+    QuickAccess quick{5, [this](const std::string& key, const Context&) -> Storage* {
+        if (key == "chest") return &chest;
+        if (key == "backpack") return &bag;
+        return nullptr;
+    }, [](const Item&, const Storage&, const ActionInfo& action, const Context&) {
+        return action.id != "discard" && action.id != "sell";
+    }};
     gui::View view;
     gui::RaylibRenderer renderer;
     StackOperations stacks{StackConfig{
@@ -38,14 +45,19 @@ struct Demo {
             bag.add(Item(Parameters{{"name", "Moonstone"}, {"kind", "Gemstone"},
                                     {"value", 24 + i}, {"png", "assets/gem.png"}},
                          Parameters{{"quantity", 1}}));
-        auto provider = [](const Item&, const Storage&, const Context&) {
-            return std::vector<Action>{
+        auto provider = [this](const Item& item, const Storage&, const Context&) {
+            std::vector<Action> actions{
                 {{"inspect", true, {}}, [](Storage& storage, ItemId id, const Context&) {
                     storage.set_item_data_value(id, "inspected", true);
                 }},
                 {{"sell", false, "Visit a merchant to sell"}, {}},
                 {{"discard", true, {}}, [](Storage& storage, ItemId id, const Context&) { storage.extract(id); }}
             };
+            if (item.item_data_value("kind") == std::optional<Value>{"Consumable"})
+                actions.push_back({{"drink", true, {}}, [this](Storage& storage, ItemId id, const Context&) {
+                    stacks.extract_quantity(storage, id, 1);
+                }});
+            return actions;
         };
         chest.set_action_provider(provider); bag.set_action_provider(provider);
         gui::TableConfig table;
@@ -83,13 +95,20 @@ struct Demo {
         table.action_label = [](const ActionInfo& action, const Context&) {
             if (action.id == "inspect") return std::string("Inspect item");
             if (action.id == "sell") return std::string("Sell to merchant");
+            if (action.id == "drink") return std::string("Drink potion");
             return std::string("Discard item");
         };
         table.drag_quantity = [this](const Item& item, const Storage&, const Context&) {
             const auto result = stacks.quantity(item);
             return result.status == StackStatus::success ? result.value : Quantity{1};
         };
-        view.set_panels({{&chest, "01 / CHEST", table, 55}, {&bag, "02 / BACKPACK", table, 55}});
+        view.set_panels({{&chest, "01 / CHEST", table, 55, "chest"},
+                         {&bag, "02 / BACKPACK", table, 55, "backpack"}});
+        view.set_quick_bar({&quick, 68, [](const Item& item, const QuickAccessBinding&, const Context&) {
+            return gui::Cell{item.item_data_value("name")->as<std::string>(),
+                             item.item_data_value("png")->as<std::string>()};
+        }, table.action_label, {}});
+        if (smoke) quick.bind(0, {{"chest", chest.items().front().id()}, "drink"});
         view.set_shared_footer_height(54);
         renderer.set_custom_drawer([this](std::optional<std::size_t> panel, gui::Rect area) {
             if (panel) {
@@ -129,6 +148,7 @@ struct Demo {
         const gui::Rect area{24, 118, static_cast<float>(GetScreenWidth()) - 48,
                              static_cast<float>(GetScreenHeight()) - 170};
         const Context context{{"price_multiplier", 2}};
+        const bool menu_was_open = view.frame().menu.has_value() || view.frame().quantity.has_value();
         const auto& frame = view.update(area, input, context);
         if (view.last_drop()) {
             const auto drop = *view.last_drop();
@@ -141,17 +161,24 @@ struct Demo {
                 if (count.status != StackStatus::success) continue;
                 const auto amount = drop.quantity.value_or(count.value);
                 const auto moved = stacks.transfer_quantity_to(source, id, amount, destination);
-                if (moved.status == StackStatus::success && drop.target_item &&
-                    destination.contains(*drop.target_item))
-                    stacks.merge(destination, moved.item_id, destination, *drop.target_item);
+                if (moved.status != StackStatus::success) continue;
+                const std::string from = drop.source_panel == 0 ? "chest" : "backpack";
+                const std::string to = drop.destination_panel == 0 ? "chest" : "backpack";
+                if (moved.item_id == id) quick.remap({from, id}, {to, id});
+                if (drop.target_item && destination.contains(*drop.target_item)) {
+                    const auto merged = stacks.merge(destination, moved.item_id, destination, *drop.target_item);
+                    if (merged.status == StackStatus::success)
+                        quick.remap({to, moved.item_id}, {to, merged.item_id});
+                }
             }
         }
-        if (input.left_pressed && frame.shared_footer.contains(input.mouse) &&
+        if (!menu_was_open && input.left_pressed && frame.shared_footer.contains(input.mouse) &&
             move_button(frame.shared_footer).contains(input.mouse)) {
             const auto capacity = bag.parameter("capacity")->as<std::int64_t>();
             for (ItemId id : frame.panels[0].selected_ids) {
                 if (static_cast<std::int64_t>(bag.size()) >= capacity) break;
-                chest.transfer_to(id, bag);
+                if (chest.transfer_to(id, bag) == TransferResult::transferred)
+                    quick.remap({"chest", id}, {"backpack", id});
             }
             view.update(area, {}, context);
         }
@@ -160,7 +187,7 @@ struct Demo {
         DrawText("STORAGE / EXPLORER", 24, 24, 28, {230, 237, 244, 255});
         DrawText("Two storages. Your data, presentation and actions.", 24, 66, 18, {151, 168, 188, 255});
         renderer.draw(frame, input.mouse);
-        DrawText("Wheel: rows  /  Drag rows: move  /  Ctrl: add  /  Shift: range  /  Right-click: actions", 24,
+        DrawText("Drag to slot: assign  /  1-5: use slot  /  Right-click: actions  /  Ctrl or Shift: select", 24,
                  GetScreenHeight() - 32, 16, {151, 168, 188, 255});
         EndDrawing();
         ++frames;

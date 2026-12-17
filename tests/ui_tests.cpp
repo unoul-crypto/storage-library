@@ -402,10 +402,98 @@ void drag_and_quantity(bool fractional = false) {
     check(view.last_drop() && view.last_drop()->items.size() == 2 && !view.last_drop()->quantity,
           "Dragging selection emits one group event without a quantity picker");
 }
+void quick_access() {
+    Storage source, other;
+    Item item, single;
+    source.add(item);
+    source.add(single);
+    source.set_action_provider([id = item.id()](const Item& current, const Storage&, const Context& ctx) {
+        std::vector<Action> actions{{{"equip", true, {}}, [](Storage& s, ItemId i, const Context&) {
+            s.set_entry_property(i, "equipped", true);
+        }}};
+        if (current.id() == id) actions.push_back({{"light", !ctx.count("off"), "Needs power"},
+            [](Storage& s, ItemId i, const Context&) { s.set_entry_property(i, "lit", true); }});
+        return actions;
+    });
+    QuickAccess model(2, [&](const std::string& key, const Context&) {
+        return key == "source" ? &source : nullptr;
+    });
+    gui::View view;
+    view.set_panels({{&source, "Source", {}, 0, "source"}, {&other, "Other", {}}});
+    view.set_shared_footer_height(24);
+    view.set_quick_bar({&model});
+    const gui::Rect bounds{0, 0, 800, 420};
+
+    auto drop_on_slot = [&](std::size_t row, std::size_t slot) {
+        const auto& frame = view.update(bounds, {});
+        const auto destination = center(frame.quick_bar->slots[slot].bounds);
+        gui::Input press;
+        press.mouse = center(frame.panels[0].rows[row].bounds);
+        press.left_pressed = press.left_down = true;
+        view.update(bounds, press);
+        gui::Input release;
+        release.mouse = destination;
+        release.left_released = true;
+        view.update(bounds, release);
+    };
+    auto click = [&](gui::Point point, bool right = false, const Context& ctx = {}) {
+        gui::Input input;
+        input.mouse = point;
+        input.left_pressed = !right;
+        input.right_pressed = right;
+        view.update(bounds, input, ctx);
+    };
+    auto choose = [&](const std::string& action) {
+        const auto& menu = view.frame().menu;
+        check(menu.has_value(), "Quick action menu is visible");
+        const auto option = std::find_if(menu->entries.begin(), menu->entries.end(), [&](const auto& entry) {
+            return entry.action.id == action;
+        });
+        check(option != menu->entries.end(), "Requested choice is visible");
+        click(center(option->bounds));
+    };
+
+    drop_on_slot(0, 0);
+    check(view.frame().menu && !model.binding(0) && !view.last_drop() && source.size() == 2,
+          "Dragging a multi-action item opens the menu without moving or activating it");
+    check(view.frame().shared_footer.y + view.frame().shared_footer.height == view.frame().quick_bar->bounds.y,
+          "Quick bar has a region independent of the shared footer");
+    choose("light");
+    check(model.binding(0)->action_id == "light" && !source.item(item.id())->entry_property("lit"),
+          "Menu assigns an action without activating it");
+
+    gui::Input keys;
+    keys.quick_slots_pressed = {0, 0};
+    view.update(bounds, keys, {{"off", true}});
+    check(view.last_quick_actions().size() == 1 &&
+          view.last_quick_actions().front().result.status == ActionStatus::disabled &&
+          view.frame().quick_bar->slots[0].availability.status == ActionStatus::disabled,
+          "Shortcut reevaluates disabled action and the slot stays assigned");
+    view.update(bounds, keys);
+    check(view.last_quick_actions().size() == 1 && source.item(item.id())->entry_property("lit").has_value(),
+          "Shortcut runs exactly the assigned action");
+    const auto first_slot = center(view.frame().quick_bar->slots[0].bounds);
+    click(first_slot, true);
+    choose("equip");
+    click(first_slot);
+    check(model.binding(0)->action_id == "equip" && source.item(item.id())->entry_property("equipped").has_value(),
+          "Right click reassigns and left click activates");
+    click(first_slot, true);
+    choose("");
+    check(!model.binding(0), "Slot can be cleared through its menu");
+    drop_on_slot(1, 1);
+    check(model.binding(1) && model.binding(1)->target.item == single.id() && !view.frame().menu,
+          "One available action binds immediately");
+    view.set_panels({});
+    view.update(bounds, gui::Input{});
+    check(view.frame().quick_bar && view.frame().panels.empty() && model.binding(1),
+          "Quick bar works without any table panels and retains game-owned bindings");
+}
 }
 int main() {
     try { interaction(); menus(); ordering_and_validation(); multiple_selection_and_actions();
-          range_across_scrolled_rows(); custom_regions(); drag_and_quantity(); drag_and_quantity(true); }
+          range_across_scrolled_rows(); custom_regions(); drag_and_quantity(); drag_and_quantity(true);
+          quick_access(); }
     catch (const std::exception& error) { std::cerr << "Check " << checks << ": " << error.what() << '\n'; return 1; }
     std::cout << "Passed " << checks << " UI checks\n";
 }

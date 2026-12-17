@@ -90,6 +90,7 @@ struct ActionInfo {
     std::string id;
     bool enabled = true;
     std::string disabled_reason;
+    bool has_handler = true; // Filled by Storage::actions, from the actual handler.
 };
 
 struct Action {

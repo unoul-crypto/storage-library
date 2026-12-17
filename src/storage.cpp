@@ -309,7 +309,10 @@ ActionList Storage::actions(ItemId id, const Context& context) const {
     const auto catalog = provider(*snapshot, *this, context);
     if (!valid_catalog(catalog)) return {ActionStatus::invalid_catalog, {}};
     ActionList result;
-    for (const auto& action : catalog) result.actions.push_back(action.info);
+    for (const auto& action : catalog) {
+        result.actions.push_back(action.info);
+        result.actions.back().has_handler = static_cast<bool>(action.execute);
+    }
     return result;
 }
 ActionResult Storage::execute_action(ItemId id, const std::string& action_id,

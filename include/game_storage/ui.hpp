@@ -1,6 +1,7 @@
 #pragma once
 
 #include "quantity.hpp"
+#include "quick_access.hpp"
 #include <set>
 
 namespace game_storage::ui {
@@ -35,6 +36,14 @@ struct Panel {
     std::string title;
     TableConfig table;
     float footer_height = 0; // Reserved for game-owned UI below this table.
+    std::string storage_key; // Stable QuickAccess resolver key, when drag binding is enabled.
+};
+struct QuickBarConfig {
+    QuickAccess* access = nullptr; // Game-owned, must outlive the view.
+    float height = 68;
+    std::function<Cell(const Item&, const QuickAccessBinding&, const Context&)> item_content;
+    std::function<std::string(const ActionInfo&, const Context&)> action_label;
+    std::optional<std::vector<std::string>> key_labels; // Defaults to 1 through 9 and 0.
 };
 struct Metrics {
     float title_height = 40, header_height = 32, row_height = 44;
@@ -49,6 +58,7 @@ struct Input {
     bool right_pressed = false, escape = false;
     bool ctrl = false, shift = false;
     bool left_released = false, enter = false;
+    std::vector<std::size_t> quick_slots_pressed;
 };
 struct RowFrame { ItemId id; Rect bounds; std::vector<Cell> cells; };
 struct PanelFrame {
@@ -63,7 +73,7 @@ struct PanelFrame {
     std::vector<ItemId> selected_ids; // Selected items in the current display order.
 };
 struct TooltipFrame { Rect bounds; Tooltip content; float row_height = 44; };
-struct MenuEntry { Rect bounds; ActionInfo action; std::string label; };
+struct MenuEntry { Rect bounds; ActionInfo action; std::string label; bool clears_slot = false; };
 struct MenuFrame {
     Rect bounds;
     std::vector<MenuEntry> entries;
@@ -75,11 +85,21 @@ struct DragFrame {
     Point pointer;
     std::optional<std::size_t> destination_panel;
     std::optional<ItemId> target_item;
+    std::optional<std::size_t> quick_slot;
 };
 struct QuantityFrame {
     Rect bounds, minus, plus, track, thumb, confirm, cancel;
     Quantity value = 1, maximum = 1;
 };
+struct QuickSlotFrame {
+    Rect bounds;
+    std::string key_label;
+    std::optional<QuickAccessBinding> binding;
+    ActionResult availability{ActionStatus::action_not_found, {}};
+    Cell item;
+    std::string action_label;
+};
+struct QuickBarFrame { Rect bounds; std::vector<QuickSlotFrame> slots; };
 struct Frame {
     std::vector<PanelFrame> panels;
     Rect shared_footer; // Full-width game-owned region below both panels (or one panel).
@@ -88,8 +108,10 @@ struct Frame {
     std::optional<DragFrame> drag;
     std::optional<QuantityFrame> quantity;
     bool captures_pointer = false;
+    std::optional<QuickBarFrame> quick_bar;
 };
 struct ActionEvent { std::size_t panel; ItemId item; std::string action; ActionResult result; };
+struct QuickActionEvent { std::size_t slot; QuickAccessBinding binding; ActionResult result; };
 struct DropEvent {
     std::size_t source_panel, destination_panel;
     std::vector<ItemId> items;
@@ -103,11 +125,13 @@ public:
     explicit View(Metrics metrics = {});
     void set_panels(std::vector<Panel> panels); // Zero, one, or two; resets UI state.
     void set_shared_footer_height(float height); // Zero disables the shared region.
+    void set_quick_bar(QuickBarConfig config); // A null model disables the bar.
     const Frame& update(Rect bounds, const Input& input, const Context& context = {});
     const Frame& frame() const noexcept { return frame_; }
     const std::optional<ActionEvent>& last_action() const noexcept { return last_action_; }
     const std::vector<ActionEvent>& last_actions() const noexcept { return last_actions_; }
     const std::optional<DropEvent>& last_drop() const noexcept { return last_drop_; }
+    const std::vector<QuickActionEvent>& last_quick_actions() const noexcept { return last_quick_actions_; }
 
 private:
     struct State {
@@ -120,6 +144,7 @@ private:
     struct Drag { std::size_t panel; bool horizontal; float offset; };
     struct ItemDrag { std::size_t panel; Point origin; std::vector<ItemId> items; bool active = false; };
     struct PendingQuantity { DropEvent drop; Quantity value, maximum, step; bool sliding = false; };
+    struct QuickMenu { std::size_t slot; QuickAccessTarget target; bool can_clear; };
     Metrics metrics_;
     float shared_footer_height_ = 0;
     std::vector<Panel> panels_;
@@ -129,14 +154,24 @@ private:
     std::optional<Drag> drag_;
     std::optional<ItemDrag> item_drag_;
     std::optional<PendingQuantity> pending_quantity_;
+    QuickBarConfig quick_bar_;
+    std::optional<QuickMenu> quick_menu_;
     Point menu_anchor_;
     float hover_time_ = 0;
     std::size_t menu_offset_ = 0;
     std::optional<ActionEvent> last_action_;
     std::vector<ActionEvent> last_actions_;
     std::optional<DropEvent> last_drop_;
+    std::vector<QuickActionEvent> last_quick_actions_;
     void layout(Rect bounds, const Context& context);
     void layout_menu(Rect bounds, const Context& context);
+    void place_menu(Rect bounds, std::vector<MenuEntry> entries);
+    void layout_quick_bar(Rect bounds, const Context& context);
+    void layout_quick_menu(Rect bounds, const Context& context);
+    std::optional<std::size_t> hit_quick_slot(Point point) const;
+    void assign_quick_slot(std::size_t slot, const ItemDrag& drag, Point anchor, const Context& context);
+    bool handle_quick_input(Rect bounds, const Input& input, const Context& context);
+    void activate_quick_slot(std::size_t slot, const Context& context);
 };
 
 } // namespace game_storage::ui

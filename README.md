@@ -9,6 +9,7 @@ interface. Developers own game rules, item presentation, ordering, and actions.
 | `game_storage::stacks` | Optional quantity, splitting, partial transfer, merging, and stack limits; core dependency only |
 | `game_storage::sync` | Optional JSON deltas and filtered client views with independent revisions; core dependency only |
 | `game_storage::threading` | Optional mutex-protected storage access and coherent detached snapshots |
+| `game_storage::quick_access` | Assign item actions to slots and activate them; core dependency only |
 | `game_storage::ui` | Table layout, scrolling, selection, drag-and-drop events, quantity picker, tooltips, and menus; no rendering API |
 | `game_storage::raylib` | Optional raylib drawing, PNG loading, and input adapter |
 
@@ -22,20 +23,22 @@ Dragging selected rows to the other table emits a drop event. A single dragged
 stack can open a quantity picker; the game decides whether and how to transfer it.
 Each table can reserve a footer for game-owned controls, and the view can reserve
 one shared footer below both tables. The game supplies drawing and input behavior.
+An optional quick access bar lets players assign actions by dragging items into
+slots and activate them by clicking or pressing a shortcut.
 
 - [UI setup, customization, and graphical demo](docs/ui.md)
 - [Core usage example](examples/basic.cpp)
 - [Optional stack operations](docs/stacks.md)
 - [Optional synchronization module](docs/sync.md)
 - [Optional threading module](docs/threading.md)
+- [Quick access API and integration](docs/quick_access.md)
 - [Two-storage UI example](examples/table.cpp)
 - [Core API](include/game_storage/storage.hpp), [stack API](include/game_storage/stacks.hpp),
   [sync API](include/game_storage/sync.hpp),
   and [UI API](include/game_storage/ui.hpp)
 
-Item slots are not implemented in this version. Stack operations are an optional
-logic module. Storage data can be saved and restored
-through versioned JSON.
+Stack operations are an optional logic module. Storage data can be saved and
+restored through versioned JSON.
 
 ## Build and test
 
@@ -92,7 +95,7 @@ cmake --install build/desktop --config Release --prefix install
 ```
 
 ```cmake
-find_package(game_storage 0.14 CONFIG REQUIRED)
+find_package(game_storage 0.15 CONFIG REQUIRED)
 target_link_libraries(my_game PRIVATE game_storage::game_storage)
 ```
 
