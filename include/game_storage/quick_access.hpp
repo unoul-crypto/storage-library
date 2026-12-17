@@ -43,6 +43,8 @@ public:
     // Replaces a slot only when the chosen action is eligible and enabled.
     bool bind(std::size_t slot, QuickAccessBinding binding, const Context& context = {});
     void clear(std::size_t slot);
+    // Swaps assignments, including empty and temporarily unavailable slots.
+    void swap_slots(std::size_t first, std::size_t second);
     // Restore saved bindings, including temporarily unavailable ones.
     void restore(std::size_t slot, QuickAccessBinding binding);
     // Registers or replaces a matcher. Its ID can be saved with a binding.
@@ -54,6 +56,8 @@ public:
     ActionList choices(const QuickAccessTarget& target, const Context& context = {}) const;
     // For rules, combines actions across matching items, in storage order.
     ActionList binding_choices(const QuickAccessBinding& binding, const Context& context = {}) const;
+    // Current stock in the resolved storage, independent of action availability.
+    std::vector<Item> matching_items(const QuickAccessBinding& binding, const Context& context = {}) const;
     QuickAccessState inspect(std::size_t slot, const Context& context = {}) const;
     ActionResult activate(std::size_t slot, const Context& context = {}) const;
 

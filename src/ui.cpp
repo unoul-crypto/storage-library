@@ -84,7 +84,7 @@ void View::set_panels(std::vector<Panel> panels) {
     panels_ = std::move(panels);
     states_.assign(panels_.size(), {});
     hover_.reset(); menu_.reset(); drag_.reset(); item_drag_.reset(); pending_quantity_.reset();
-    quick_menu_.reset();
+    quick_menu_.reset(); quick_drag_.reset();
     last_action_.reset(); last_actions_.clear(); last_drop_.reset(); last_quick_actions_.clear();
     hover_time_ = 0; menu_offset_ = 0; frame_ = {};
 }
@@ -102,6 +102,8 @@ void View::set_quick_bar(QuickBarConfig config) {
     if (quick_menu_) frame_.menu.reset();
     quick_menu_.reset();
     frame_.quick_bar.reset();
+    quick_drag_.reset();
+    frame_.quick_drag.reset();
     last_quick_actions_.clear();
 }
 void View::layout(Rect bounds, const Context& context) {
@@ -226,22 +228,29 @@ void View::place_menu(Rect bounds, std::vector<MenuEntry> entries) {
     }
     frame_.menu = std::move(f);
 }
+void View::place_tooltip(Rect bounds, Point anchor, Tooltip content) {
+    if (content.empty()) return;
+    const float height = static_cast<float>(content.size()) * metrics_.tooltip_row_height;
+    frame_.tooltip = TooltipFrame{popup(bounds, anchor, metrics_.tooltip_width, height),
+                                 std::move(content), metrics_.tooltip_row_height};
+}
 const Frame& View::update(Rect bounds, const Input& input, const Context& context) {
     for (float v : {bounds.x, bounds.y, bounds.width, bounds.height, input.mouse.x, input.mouse.y,
                     input.seconds, input.wheel_x, input.wheel_y})
         if (!std::isfinite(v)) throw std::invalid_argument("UI input must be finite");
     bounds.width = std::max(0.0f, bounds.width); bounds.height = std::max(0.0f, bounds.height);
-    frame_.tooltip.reset(); frame_.drag.reset(); frame_.quantity.reset();
+    frame_.tooltip.reset(); frame_.drag.reset(); frame_.quantity.reset(); frame_.quick_drag.reset();
     last_action_.reset(); last_actions_.clear(); last_drop_.reset(); last_quick_actions_.clear();
     layout_quick_bar(bounds, context);
     frame_.captures_pointer = ((!panels_.empty() || frame_.quick_bar) && bounds.contains(input.mouse)) ||
-                              menu_.has_value() || quick_menu_.has_value() ||
+                              menu_.has_value() || quick_menu_.has_value() || quick_drag_.has_value() ||
                               drag_.has_value() || item_drag_.has_value() || pending_quantity_.has_value();
     layout(bounds, context);
     if (input.escape) {
         menu_.reset(); hover_.reset(); hover_time_ = 0; drag_.reset();
         item_drag_.reset(); pending_quantity_.reset();
         quick_menu_.reset();
+        quick_drag_.reset();
     }
     if (pending_quantity_) {
         auto& pending = *pending_quantity_;
@@ -456,14 +465,9 @@ const Frame& View::update(Rect bounds, const Input& input, const Context& contex
     } else if (hit && hover_time_ >= metrics_.tooltip_delay) {
         const auto& panel = panels_[hit->panel];
         const auto item = panel.storage->item(hit->item);
-        if (item && panel.table.tooltip) {
-            auto content = panel.table.tooltip(*item, *panel.storage, context);
-            if (!content.empty()) {
-                const float height = static_cast<float>(content.size()) * metrics_.tooltip_row_height;
-                frame_.tooltip = TooltipFrame{popup(bounds, {input.mouse.x + 16, input.mouse.y + 20}, metrics_.tooltip_width, height),
-                                               std::move(content), metrics_.tooltip_row_height};
-            }
-        }
+        if (item && panel.table.tooltip)
+            place_tooltip(bounds, {input.mouse.x + 16, input.mouse.y + 20},
+                          panel.table.tooltip(*item, *panel.storage, context));
     }
     return frame_;
 }

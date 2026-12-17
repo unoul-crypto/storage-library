@@ -88,6 +88,10 @@ void rule_follows_usable_items() {
         return item.item_data_value("type") == std::optional<Value>{"medkit"};
     });
     const auto choices = bar.binding_choices(saved).actions;
+    const auto stock = bar.matching_items(saved);
+    check(stock.size() == 3 && stock.front().id() == blocked.id() &&
+          bar.matching_items(saved, {{"locked", true}}).empty(),
+          "Stock includes disabled matches in the authorized storage only");
     check(choices.size() == 1 && choices.front().enabled &&
           bar.inspect(0).item->id() == first.id(), "Rule skips disabled and unrelated items");
     check(bar.activate(0, {{"locked", true}}).status == ActionStatus::item_not_found &&

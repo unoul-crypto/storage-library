@@ -425,11 +425,23 @@ void quick_access() {
     quick.access = &model;
     quick.key_labels = std::vector<std::string>{"1", "2", "3", "4", "5", "6",
                                                 "7", "8", "9", "0", "Q", "E"};
-    model.set_rule("single", [id = single.id()](const Item& current, const Storage&, const Context&) {
+    model.set_rule("all", [](const Item&, const Storage&, const Context&) {
+        return true;
+    });
+    model.set_rule("solo", [id = single.id()](const Item& current, const Storage&, const Context&) {
         return current.id() == id;
     });
     quick.drop_rule = [id = single.id()](const Item& current, const Storage&, const Context&) {
-        return current.id() == id ? std::string("single") : std::string{};
+        return current.id() == id ? std::string("solo") : std::string("all");
+    };
+    quick.stock_label = [](const std::vector<Item>& items, const QuickAccessBinding&, const Context&) {
+        return "Stock " + std::to_string(items.size());
+    };
+    quick.rule_label = [](const QuickAccessBinding&, const Context&) { return "Any matching item"; };
+    quick.unavailable_label = [](const QuickAccessBinding& binding, const ActionResult& state,
+                                 const Context&) -> std::string {
+        if (!binding.rule_id.empty() && state.status == ActionStatus::item_not_found) return "Out of stock";
+        return {};
     };
     view.set_quick_bar(std::move(quick));
     const gui::Rect bounds{0, 0, 800, 420};
@@ -462,12 +474,22 @@ void quick_access() {
         check(option != menu->entries.end(), "Requested choice is visible");
         click(center(option->bounds));
     };
+    auto choose_binding = [&](gui::QuickBindingChoice choice) {
+        const auto& menu = view.frame().menu;
+        check(menu.has_value(), "Binding choice is visible");
+        const auto option = std::find_if(menu->entries.begin(), menu->entries.end(), [&](const auto& entry) {
+            return entry.binding_choice == choice;
+        });
+        check(option != menu->entries.end(), "Requested binding type is offered");
+        click(center(option->bounds));
+    };
 
     drop_on_slot(0, 0);
     check(view.frame().menu && !model.binding(0) && !view.last_drop() && source.size() == 2,
           "Dragging a multi-action item opens the menu without moving or activating it");
     check(view.frame().shared_footer.y + view.frame().shared_footer.height == view.frame().quick_bar->bounds.y,
           "Quick bar has a region independent of the shared footer");
+    choose_binding(gui::QuickBindingChoice::item);
     choose("light");
     check(model.binding(0)->action_id == "light" && !source.item(item.id())->entry_property("lit"),
           "Menu assigns an action without activating it");
@@ -477,27 +499,44 @@ void quick_access() {
     view.update(bounds, keys, {{"off", true}});
     check(view.last_quick_actions().size() == 1 &&
           view.last_quick_actions().front().result.status == ActionStatus::disabled &&
-          view.frame().quick_bar->slots[0].availability.status == ActionStatus::disabled,
+          view.frame().quick_bar->slots[0].availability.status == ActionStatus::disabled &&
+          view.frame().quick_bar->slots[0].unavailable_label == "Needs power",
           "Shortcut reevaluates disabled action and the slot stays assigned");
+    gui::Input hover;
+    hover.mouse = center(view.frame().quick_bar->slots[0].bounds);
+    view.update(bounds, hover, {{"off", true}});
+    check(view.frame().tooltip && view.frame().tooltip->content.front().text == "Needs power",
+          "Hover shows the full unavailable reason");
     view.update(bounds, keys);
     check(view.last_quick_actions().size() == 1 && source.item(item.id())->entry_property("lit").has_value(),
           "Shortcut runs exactly the assigned action");
     const auto first_slot = center(view.frame().quick_bar->slots[0].bounds);
     click(first_slot, true);
     choose("equip");
-    click(first_slot);
+    gui::Input press;
+    press.mouse = first_slot;
+    press.left_pressed = press.left_down = true;
+    view.update(bounds, press);
+    check(view.last_quick_actions().empty(), "Click waits for release so it can turn into a drag");
+    gui::Input release;
+    release.mouse = first_slot;
+    release.left_released = true;
+    view.update(bounds, release);
     check(model.binding(0)->action_id == "equip" && source.item(item.id())->entry_property("equipped").has_value(),
           "Right click reassigns and left click activates");
     click(first_slot, true);
     choose("");
     check(!model.binding(0), "Slot can be cleared through its menu");
     drop_on_slot(1, 11);
-    check(model.binding(11) && model.binding(11)->rule_id == "single" &&
-          model.binding(11)->target.item == 0 && !view.frame().menu,
+    check(!model.binding(11), "Dropping with a rule waits for a binding type");
+    choose_binding(gui::QuickBindingChoice::rule);
+    check(model.binding(11) && model.binding(11)->rule_id == "solo" &&
+          model.binding(11)->target.item == 0 && !view.frame().menu &&
+          view.frame().quick_bar->slots[11].stock_label == "Stock 1",
           "One available action binds a rule immediately in a slot beyond the first ten");
     click(center(view.frame().quick_bar->slots[11].bounds), true);
     choose("equip");
-    check(model.binding(11)->rule_id == "single", "Editing the action preserves the rule");
+    check(model.binding(11)->rule_id == "solo", "Editing the action preserves the rule");
     const auto& slots = view.frame().quick_bar->slots;
     check(slots.size() == 12 && slots.back().bounds.y > slots.front().bounds.y &&
           slots.back().key_label == "E", "Large bars wrap and preserve custom labels");
@@ -510,6 +549,48 @@ void quick_access() {
     check(view.last_quick_actions().size() == 1 && view.last_quick_actions().front().slot == 11 &&
           source.item(single.id())->entry_property("equipped").has_value(),
           "A shortcut can activate a slot after the first ten");
+
+    view.set_panels({{&source, "Source", {}, 0, "source"}});
+    drop_on_slot(1, 0);
+    choose_binding(gui::QuickBindingChoice::item);
+    check(model.binding(0)->target.item == single.id() && model.binding(0)->rule_id.empty(),
+          "Player can bind the exact same item directly instead of using the offered rule");
+    source.extract(single.id());
+    view.update(bounds, {});
+    check(view.frame().quick_bar->slots[11].stock_label == "Stock 0" &&
+          view.frame().quick_bar->slots[11].unavailable_label == "Out of stock",
+          "Dormant rules retain their stock and custom unavailable labels");
+
+    auto drag_slot = [&](std::size_t from, gui::Point destination, bool cancel = false) {
+        gui::Input press;
+        press.mouse = center(view.frame().quick_bar->slots[from].bounds);
+        press.left_pressed = press.left_down = true;
+        view.update(bounds, press);
+        check(view.last_quick_actions().empty(), "Pressing a dragged slot does not activate it");
+        gui::Input move;
+        move.mouse = destination;
+        move.left_down = true;
+        view.update(bounds, move);
+        check(view.frame().quick_drag && view.frame().quick_drag->source == from,
+              "Crossing the drag threshold exposes a preview");
+        gui::Input release;
+        release.mouse = destination;
+        release.left_released = true;
+        release.escape = cancel;
+        view.update(bounds, release);
+        check(view.last_quick_actions().empty() && !view.frame().quick_drag, "Dropping does not activate a binding");
+    };
+    drag_slot(11, center(view.frame().quick_bar->slots[0].bounds), true);
+    check(model.binding(11)->rule_id == "solo", "Escape cancels the reorder");
+    drag_slot(11, center(view.frame().quick_bar->slots[0].bounds));
+    check(model.binding(0)->rule_id == "solo" && model.binding(11)->target.item == single.id() &&
+          view.frame().quick_bar->slots[0].key_label == "1" &&
+          view.frame().quick_bar->slots[11].key_label == "E",
+          "Swapping unavailable rule and item bindings keeps shortcuts on their original slots");
+    drag_slot(0, {-10, -10});
+    check(model.binding(0)->rule_id == "solo", "Dropping outside leaves the binding in place");
+    drag_slot(0, center(view.frame().quick_bar->slots[2].bounds));
+    check(!model.binding(0) && model.binding(2)->rule_id == "solo", "Drop on an empty slot moves the binding");
 }
 }
 int main() {

@@ -5,7 +5,7 @@ storage action providers. It requires only the core and can be used without the
 table or raylib.
 
 ```cmake
-find_package(game_storage 0.17 CONFIG REQUIRED COMPONENTS quick_access)
+find_package(game_storage 0.18 CONFIG REQUIRED COMPONENTS quick_access)
 target_link_libraries(my_game PRIVATE game_storage::quick_access)
 ```
 
@@ -85,17 +85,32 @@ quick.action_label = table.action_label;
 view.set_quick_bar(std::move(quick));
 ```
 
-- Drag one row onto a slot. One eligible enabled action binds immediately.
-  Multiple enabled actions open a choice menu. Cancel with Escape or click
-  outside the menu. A slot keeps its previous assignment until a new one
-  succeeds. The game receives no transfer event for this drop.
+- Drag one row onto a slot. If a rule is offered, the player chooses between
+  the specific item and the rule first. One eligible enabled action binds
+  immediately after choosing the binding type. Multiple enabled actions open an
+  action menu. Cancel with Escape or click outside either menu. A slot keeps its
+  previous assignment until a new one succeeds.
 - Click a slot or press its shortcut to run the assigned action. A right click
   opens a menu to change the action or clear the slot. The current binding
   survives temporary loss of the item or action.
-- Set `QuickBarConfig::drop_rule` to return a registered rule ID for a dragged
-  item. The rule searches the storage the item came from. Return an empty string
-  to bind the individual item. A rule slot's action menu offers actions from
-  matching items and keeps the rule when the player chooses a different action.
+- Set `QuickBarConfig::drop_rule` to return a registered rule ID that matches the
+  dragged item. The rule searches the storage the item came from. Set
+  `rule_label` to display a choice such as `Any medkit in backpack`. An empty
+  rule ID offers just the specific item. Editing the action of a rule slot keeps
+  its rule.
+- Set `QuickBarConfig::stock_label` to format the current stock, for example
+  `x4` or `2.5 L`. The callback receives the matching items across all stacks
+  in the resolved storage, including items whose action is temporarily disabled.
+  With an item binding, the list contains at most one item. The game can use
+  `QuickAccess::matching_items` to build the same display in its own UI.
+- An unavailable slot shows the action's reason or a default label. Hovering
+  also shows the reason in a tooltip. Use `QuickBarConfig::unavailable_label`
+  to provide game-specific text such as `No medkits`. Return an empty string
+  to use the default behavior.
+- Drag an assigned slot to an empty slot to move it. Drop it on an occupied
+  slot to swap assignments. Keys stay with their slot positions. Escape or a
+  drop outside the bar cancels the gesture. Custom UIs can use
+  `QuickAccess::swap_slots` with the same model, including unavailable bindings.
 - Set the slot count in the `QuickAccess` constructor. The bar wraps into
   additional rows to fit the available width. Use `QuickBarConfig::minimum_slot_width`
   and `height` to control the preferred slot width and row height.

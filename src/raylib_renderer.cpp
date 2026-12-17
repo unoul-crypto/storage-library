@@ -157,8 +157,16 @@ void RaylibRenderer::draw(const Frame& frame, Point mouse) {
             const std::string key = slot.key_label.empty() ? "" : "[" + slot.key_label + "] ";
             cell({key + label, slot.item.png}, {r.x, r.y, r.width, top},
                  bar.bounds, ready ? theme_.text : theme_.muted);
-            cell({slot.action_label, {}}, {r.x, r.y + top, r.width, r.height - top},
+            const Font font = theme_.font.texture.id ? theme_.font : GetFontDefault();
+            const float stock_width = slot.stock_label.empty() ? 0 :
+                std::min(r.width * 0.6f, MeasureTextEx(font, slot.stock_label.c_str(), theme_.font_size, 1).x +
+                                         2 * theme_.padding + 2);
+            const auto& detail = slot.unavailable_label.empty() ? slot.action_label : slot.unavailable_label;
+            cell({detail, {}}, {r.x, r.y + top, r.width - stock_width, r.height - top},
                  bar.bounds, ready ? theme_.accent : theme_.muted);
+            if (stock_width > 0)
+                cell({slot.stock_label, {}}, {r.x + r.width - stock_width, r.y + top, stock_width, r.height - top},
+                     bar.bounds, theme_.text);
         }
     }
     if (frame.tooltip) {
@@ -193,6 +201,16 @@ void RaylibRenderer::draw(const Frame& frame, Point mouse) {
         const Rect badge{drag.pointer.x + 14, drag.pointer.y + 14, 130, 30};
         fill(badge, theme_.popup); outline(badge, theme_.accent);
         cell({label, {}}, badge, badge, theme_.text);
+    }
+    if (frame.quick_drag && frame.quick_bar) {
+        const auto& drag = *frame.quick_drag;
+        const auto& slots = frame.quick_bar->slots;
+        outline(slots[drag.source].bounds, theme_.thumb);
+        if (drag.destination) outline(slots[*drag.destination].bounds, theme_.accent);
+        const Rect preview{drag.pointer.x + 14, drag.pointer.y + 14, 190, 36};
+        fill(preview, theme_.popup);
+        outline(preview, theme_.accent);
+        cell(slots[drag.source].item, preview, preview, theme_.text);
     }
     if (frame.quantity) {
         const auto& q = *frame.quantity;

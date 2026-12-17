@@ -16,6 +16,18 @@ std::string shortcut_label(const QuickBarConfig& config, std::size_t slot) {
 std::string action_label(const QuickBarConfig& config, const ActionInfo& action, const Context& context) {
     return config.action_label ? config.action_label(action, context) : action.id;
 }
+std::string unavailable_label(const QuickBarConfig& config, const QuickAccessBinding& binding,
+                              const ActionResult& result, const Context& context) {
+    if (result.status == ActionStatus::ready) return {};
+    if (config.unavailable_label) {
+        auto label = config.unavailable_label(binding, result, context);
+        if (!label.empty()) return label;
+    }
+    if (!result.reason.empty()) return result.reason;
+    if (result.status == ActionStatus::item_not_found)
+        return binding.rule_id.empty() ? "Item unavailable" : "No matching items available";
+    return "Action unavailable";
+}
 }
 
 void View::layout_quick_bar(Rect bounds, const Context& context) {
@@ -42,12 +54,18 @@ void View::layout_quick_bar(Rect bounds, const Context& context) {
         if (slot.binding) {
             const auto state = model.inspect(i, context);
             slot.availability = state.result;
+            slot.unavailable_label = unavailable_label(quick_bar_, *slot.binding, state.result, context);
+            if (quick_bar_.stock_label)
+                slot.stock_label = quick_bar_.stock_label(model.matching_items(*slot.binding, context),
+                                                         *slot.binding, context);
             slot.action_label = state.action ? action_label(quick_bar_, *state.action, context)
                                              : slot.binding->action_id;
             if (state.item && quick_bar_.item_content)
                 slot.item = quick_bar_.item_content(*state.item, *slot.binding, context);
             else if (state.item)
                 slot.item.text = "Item " + std::to_string(state.item->id());
+            else if (!slot.binding->rule_id.empty() && quick_bar_.rule_label)
+                slot.item.text = quick_bar_.rule_label(*slot.binding, context);
             else slot.item.text = "Unavailable";
         }
         bar.slots.push_back(std::move(slot));
@@ -67,10 +85,17 @@ void View::layout_quick_menu(Rect bounds, const Context& context) {
     frame_.menu.reset();
     if (!quick_menu_) return;
     const auto& menu = *quick_menu_;
-    const auto list = quick_bar_.access->binding_choices(menu.binding, context);
     std::vector<MenuEntry> entries;
-    for (const auto& action : list.actions)
-        entries.push_back({{}, action, action_label(quick_bar_, action, context)});
+    if (menu.rule_choice) {
+        const auto& rule = *menu.rule_choice;
+        auto label = quick_bar_.rule_label ? quick_bar_.rule_label(rule, context) : "Any matching item";
+        entries.push_back({{}, {}, "This item", false, QuickBindingChoice::item});
+        entries.push_back({{}, {}, std::move(label), false, QuickBindingChoice::rule});
+    } else {
+        const auto list = quick_bar_.access->binding_choices(menu.binding, context);
+        for (const auto& action : list.actions)
+            entries.push_back({{}, action, action_label(quick_bar_, action, context)});
+    }
     if (menu.can_clear) entries.push_back({{}, {}, "Clear slot", true});
     place_menu(bounds, std::move(entries));
 }
@@ -83,27 +108,45 @@ void View::assign_quick_slot(std::size_t slot, const ItemDrag& drag, Point ancho
     QuickAccessBinding binding{target, {}};
     const auto item = panel.storage->item(target.item);
     if (!item) return;
+    menu_anchor_ = anchor;
+    menu_offset_ = 0;
     if (quick_bar_.drop_rule) {
         auto rule_id = quick_bar_.drop_rule(*item, *panel.storage, context);
-        if (!rule_id.empty())
-            binding = QuickAccessBinding::by_rule(target.storage_key, std::move(rule_id), {});
+        if (!rule_id.empty()) {
+            auto rule = QuickAccessBinding::by_rule(target.storage_key, std::move(rule_id), {});
+            // Only offer registered rules that match the dragged item.
+            const auto matches = model.matching_items(rule, context);
+            const auto matches_dropped = std::any_of(matches.begin(), matches.end(), [&](const Item& candidate) {
+                return candidate.id() == target.item;
+            });
+            if (matches_dropped) {
+                quick_menu_ = QuickMenu{slot, std::move(binding), false, std::move(rule)};
+                return;
+            }
+        }
     }
+    assign_or_choose_action(slot, std::move(binding), context);
+}
+
+bool View::assign_or_choose_action(std::size_t slot, QuickAccessBinding binding, const Context& context) {
+    auto& model = *quick_bar_.access;
     const auto list = model.binding_choices(binding, context);
     const ActionInfo* only_enabled = nullptr;
     for (const auto& action : list.actions) {
         if (!action.enabled) continue;
         if (only_enabled) {
-            quick_menu_ = QuickMenu{slot, std::move(binding), false};
-            menu_anchor_ = anchor;
-            menu_offset_ = 0;
-            return;
+            only_enabled = nullptr;
+            break;
         }
         only_enabled = &action;
     }
     if (only_enabled) {
         binding.action_id = only_enabled->id;
-        model.bind(slot, std::move(binding), context);
+        if (model.bind(slot, binding, context)) return true;
     }
+    quick_menu_ = QuickMenu{slot, std::move(binding), false};
+    menu_offset_ = 0;
+    return false;
 }
 
 void View::activate_quick_slot(std::size_t slot, const Context& context) {
@@ -134,7 +177,13 @@ bool View::handle_quick_input(Rect bounds, const Input& input, const Context& co
         if (input.left_pressed && frame_.menu->bounds.contains(input.mouse)) {
             for (const auto& entry : frame_.menu->entries) {
                 if (!entry.bounds.contains(input.mouse) || !entry.action.enabled) continue;
-                const auto& edit = *quick_menu_;
+                const auto edit = *quick_menu_;
+                if (entry.binding_choice) {
+                    auto binding = *entry.binding_choice == QuickBindingChoice::rule ? *edit.rule_choice : edit.binding;
+                    if (assign_or_choose_action(edit.slot, std::move(binding), context)) quick_menu_.reset();
+                    else layout_quick_menu(bounds, context);
+                    break;
+                }
                 if (entry.clears_slot) model.clear(edit.slot);
                 else {
                     auto binding = edit.binding;
@@ -155,6 +204,26 @@ bool View::handle_quick_input(Rect bounds, const Input& input, const Context& co
     }
 
     const auto slot = hit_quick_slot(input.mouse);
+    if (quick_drag_) {
+        const auto& drag = *quick_drag_;
+        const float dx = input.mouse.x - drag.origin.x, dy = input.mouse.y - drag.origin.y;
+        if ((input.left_down || input.left_released) && dx * dx + dy * dy >= 36)
+            quick_drag_->active = true;
+        if (input.left_released || !input.left_down) {
+            if (drag.active && slot && *slot != drag.slot && model.binding(drag.slot))
+                model.swap_slots(drag.slot, *slot);
+            else if (!drag.active && input.left_released && slot == drag.slot)
+                activate_quick_slot(drag.slot, context);
+            quick_drag_.reset();
+            layout_quick_bar(bounds, context);
+            if (!last_quick_actions_.empty()) layout(bounds, context);
+        } else if (drag.active) {
+            frame_.quick_drag = QuickDragFrame{drag.slot, slot, input.mouse};
+        }
+        hover_.reset();
+        hover_time_ = 0;
+        return true;
+    }
     if (slot && input.right_pressed) {
         if (const auto binding = model.binding(*slot)) {
             quick_menu_ = QuickMenu{*slot, *binding, true};
@@ -162,6 +231,12 @@ bool View::handle_quick_input(Rect bounds, const Input& input, const Context& co
             menu_offset_ = 0;
             layout_quick_menu(bounds, context);
         }
+        hover_.reset();
+        hover_time_ = 0;
+        return true;
+    }
+    if (input.left_pressed && input.left_down && slot) {
+        if (model.binding(*slot)) quick_drag_ = QuickDrag{*slot, input.mouse};
         hover_.reset();
         hover_time_ = 0;
         return true;
@@ -177,6 +252,14 @@ bool View::handle_quick_input(Rect bounds, const Input& input, const Context& co
         layout(bounds, context);
     }
     if (clicked || !last_quick_actions_.empty()) {
+        hover_.reset();
+        hover_time_ = 0;
+        return true;
+    }
+    if (slot) {
+        const auto& display = frame_.quick_bar->slots[*slot];
+        if (!display.unavailable_label.empty())
+            place_tooltip(bounds, {input.mouse.x + 16, input.mouse.y + 20}, {{display.unavailable_label, {}}});
         hover_.reset();
         hover_time_ = 0;
         return true;

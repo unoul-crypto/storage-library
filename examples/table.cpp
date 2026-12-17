@@ -118,6 +118,7 @@ struct Demo {
         quick.bind(10, QuickAccessBinding::by_rule("backpack", "health_potion", "drink"));
         gui::QuickBarConfig quick_bar;
         quick_bar.access = &quick;
+        quick_bar.minimum_slot_width = 170;
         quick_bar.item_content = [](const Item& item, const QuickAccessBinding&, const Context&) {
             return gui::Cell{item.item_data_value("name")->as<std::string>(),
                              item.item_data_value("png")->as<std::string>()};
@@ -128,6 +129,23 @@ struct Demo {
         quick_bar.drop_rule = [this](const Item& item, const Storage& storage, const Context&) -> std::string {
             if (&storage == &bag && item.item_data_value("name") == std::optional<Value>{"Health potion"})
                 return "health_potion";
+            return {};
+        };
+        quick_bar.rule_label = [](const QuickAccessBinding&, const Context&) {
+            return "Any health potion";
+        };
+        quick_bar.stock_label = [this](const std::vector<Item>& items, const QuickAccessBinding&, const Context&) {
+            double total = 0;
+            for (const auto& item : items) {
+                const auto quantity = stacks.quantity(item);
+                if (quantity.status == StackStatus::success) total += quantity.value.as_double();
+            }
+            return "x" + Quantity(total).to_string();
+        };
+        quick_bar.unavailable_label = [](const QuickAccessBinding& binding, const ActionResult& state,
+                                         const Context&) -> std::string {
+            if (binding.rule_id == "health_potion" && state.status == ActionStatus::item_not_found)
+                return "No potions";
             return {};
         };
         view.set_quick_bar(std::move(quick_bar));

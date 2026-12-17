@@ -47,6 +47,10 @@ void QuickAccess::clear(std::size_t slot) {
     slots_.at(slot).reset();
 }
 
+void QuickAccess::swap_slots(std::size_t first, std::size_t second) {
+    slots_.at(first).swap(slots_.at(second));
+}
+
 void QuickAccess::restore(std::size_t slot, QuickAccessBinding binding) {
     if (!valid(binding))
         throw std::invalid_argument("Invalid quick access binding");
@@ -112,6 +116,22 @@ ActionList QuickAccess::binding_choices(const QuickAccessBinding& binding, const
         }
     }
     return combined;
+}
+
+std::vector<Item> QuickAccess::matching_items(const QuickAccessBinding& binding, const Context& context) const {
+    const auto* storage = resolve_binding(binding, context);
+    if (!storage) return {};
+    if (binding.rule_id.empty()) {
+        const auto item = storage->item(binding.target.item);
+        return item ? std::vector<Item>{*item} : std::vector<Item>{};
+    }
+    const auto rule = rules_.find(binding.rule_id);
+    if (rule == rules_.end()) return {};
+    auto items = storage->items();
+    items.erase(std::remove_if(items.begin(), items.end(), [&](const Item& item) {
+        return !rule->second(item, *storage, context);
+    }), items.end());
+    return items;
 }
 
 QuickAccessState QuickAccess::inspect(std::size_t slot, const Context& context) const {

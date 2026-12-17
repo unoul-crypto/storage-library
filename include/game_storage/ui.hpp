@@ -45,8 +45,12 @@ struct QuickBarConfig {
     std::function<std::string(const ActionInfo&, const Context&)> action_label;
     std::optional<std::vector<std::string>> key_labels; // Defaults to 1 through 9 and 0.
     float minimum_slot_width = 120; // Wrap into another row when this width no longer fits.
-    // Optional rule ID for a dropped item. Return an empty string for a concrete binding.
+    // Optional rule offered alongside the concrete item on drop.
     std::function<std::string(const Item&, const Storage&, const Context&)> drop_rule;
+    std::function<std::string(const std::vector<Item>&, const QuickAccessBinding&, const Context&)> stock_label;
+    // Empty result uses the action's reason or a default for the current status.
+    std::function<std::string(const QuickAccessBinding&, const ActionResult&, const Context&)> unavailable_label;
+    std::function<std::string(const QuickAccessBinding&, const Context&)> rule_label;
 };
 struct Metrics {
     float title_height = 40, header_height = 32, row_height = 44;
@@ -76,7 +80,14 @@ struct PanelFrame {
     std::vector<ItemId> selected_ids; // Selected items in the current display order.
 };
 struct TooltipFrame { Rect bounds; Tooltip content; float row_height = 44; };
-struct MenuEntry { Rect bounds; ActionInfo action; std::string label; bool clears_slot = false; };
+enum class QuickBindingChoice { item, rule };
+struct MenuEntry {
+    Rect bounds;
+    ActionInfo action;
+    std::string label;
+    bool clears_slot = false;
+    std::optional<QuickBindingChoice> binding_choice{};
+};
 struct MenuFrame {
     Rect bounds;
     std::vector<MenuEntry> entries;
@@ -101,8 +112,11 @@ struct QuickSlotFrame {
     ActionResult availability{ActionStatus::action_not_found, {}};
     Cell item;
     std::string action_label;
+    std::string stock_label;
+    std::string unavailable_label;
 };
 struct QuickBarFrame { Rect bounds; std::vector<QuickSlotFrame> slots; };
+struct QuickDragFrame { std::size_t source; std::optional<std::size_t> destination; Point pointer; };
 struct Frame {
     std::vector<PanelFrame> panels;
     Rect shared_footer; // Full-width game-owned region below both panels (or one panel).
@@ -112,6 +126,7 @@ struct Frame {
     std::optional<QuantityFrame> quantity;
     bool captures_pointer = false;
     std::optional<QuickBarFrame> quick_bar;
+    std::optional<QuickDragFrame> quick_drag;
 };
 struct ActionEvent { std::size_t panel; ItemId item; std::string action; ActionResult result; };
 struct QuickActionEvent { std::size_t slot; QuickAccessBinding binding; ActionResult result; };
@@ -147,7 +162,13 @@ private:
     struct Drag { std::size_t panel; bool horizontal; float offset; };
     struct ItemDrag { std::size_t panel; Point origin; std::vector<ItemId> items; bool active = false; };
     struct PendingQuantity { DropEvent drop; Quantity value, maximum, step; bool sliding = false; };
-    struct QuickMenu { std::size_t slot; QuickAccessBinding binding; bool can_clear; };
+    struct QuickMenu {
+        std::size_t slot;
+        QuickAccessBinding binding;
+        bool can_clear;
+        std::optional<QuickAccessBinding> rule_choice{};
+    };
+    struct QuickDrag { std::size_t slot; Point origin; bool active = false; };
     Metrics metrics_;
     float shared_footer_height_ = 0;
     std::vector<Panel> panels_;
@@ -159,6 +180,7 @@ private:
     std::optional<PendingQuantity> pending_quantity_;
     QuickBarConfig quick_bar_;
     std::optional<QuickMenu> quick_menu_;
+    std::optional<QuickDrag> quick_drag_;
     Point menu_anchor_;
     float hover_time_ = 0;
     std::size_t menu_offset_ = 0;
@@ -169,10 +191,12 @@ private:
     void layout(Rect bounds, const Context& context);
     void layout_menu(Rect bounds, const Context& context);
     void place_menu(Rect bounds, std::vector<MenuEntry> entries);
+    void place_tooltip(Rect bounds, Point anchor, Tooltip content);
     void layout_quick_bar(Rect bounds, const Context& context);
     void layout_quick_menu(Rect bounds, const Context& context);
     std::optional<std::size_t> hit_quick_slot(Point point) const;
     void assign_quick_slot(std::size_t slot, const ItemDrag& drag, Point anchor, const Context& context);
+    bool assign_or_choose_action(std::size_t slot, QuickAccessBinding binding, const Context& context);
     bool handle_quick_input(Rect bounds, const Input& input, const Context& context);
     void activate_quick_slot(std::size_t slot, const Context& context);
 };
