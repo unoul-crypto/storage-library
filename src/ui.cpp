@@ -96,6 +96,8 @@ void View::set_shared_footer_height(float height) {
 void View::set_quick_bar(QuickBarConfig config) {
     if (!std::isfinite(config.height) || config.height <= 0)
         throw std::invalid_argument("Quick access bar height must be positive and finite");
+    if (!std::isfinite(config.minimum_slot_width) || config.minimum_slot_width <= 0)
+        throw std::invalid_argument("Quick access slot width must be positive and finite");
     quick_bar_ = std::move(config);
     if (quick_menu_) frame_.menu.reset();
     quick_menu_.reset();

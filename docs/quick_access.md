@@ -5,7 +5,7 @@ storage action providers. It requires only the core and can be used without the
 table or raylib.
 
 ```cmake
-find_package(game_storage 0.15 CONFIG REQUIRED COMPONENTS quick_access)
+find_package(game_storage 0.16 CONFIG REQUIRED COMPONENTS quick_access)
 target_link_libraries(my_game PRIVATE game_storage::quick_access)
 ```
 
@@ -67,9 +67,28 @@ view.set_quick_bar(std::move(quick));
 - Click a slot or press its shortcut to run the assigned action. A right click
   opens a menu to change the action or clear the slot. The current binding
   survives temporary loss of the item or action.
-- The raylib input adapter maps the top-row keys 1 through 9 and 0 to slots 0
-  through 9. With custom input, set `Input::quick_slots_pressed` to the pressed
-  slot indices and use `QuickBarConfig::key_labels` for their labels.
+- Set the slot count in the `QuickAccess` constructor. The bar wraps into
+  additional rows to fit the available width. Use `QuickBarConfig::minimum_slot_width`
+  and `height` to control the preferred slot width and row height.
+- The default raylib input maps the top-row keys 1 through 9 and 0 to slots 0
+  through 9. Pass your own list of raylib keys to replace these shortcuts.
+  With custom input, set `Input::quick_slots_pressed` to the pressed slot indices.
   `View::last_quick_actions()` gives activation results for the current update.
+
+For example, with a 12-slot model, this assigns Q and E to the last two slots.
+The key list and display labels are indexed from zero. Use `KEY_NULL` and an
+empty label to leave a slot clickable without a shortcut.
+
+```cpp
+const std::vector<KeyboardKey> keys{
+    KEY_ONE, KEY_TWO, KEY_THREE, KEY_FOUR, KEY_FIVE, KEY_SIX,
+    KEY_SEVEN, KEY_EIGHT, KEY_NINE, KEY_ZERO, KEY_Q, KEY_E
+};
+quick.key_labels = std::vector<std::string>{"1", "2", "3", "4", "5", "6",
+                                            "7", "8", "9", "0", "Q", "E"};
+view.set_quick_bar(std::move(quick));
+// Each frame:
+auto input = game_storage::ui::RaylibRenderer::poll_input(keys);
+```
 
 See the two-storage demo for drag assignment and remapping on transfers.

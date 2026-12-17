@@ -14,9 +14,14 @@ gui::Rect move_button(gui::Rect footer) {
     return {footer.x + footer.width - 206, footer.y + 9, 192, std::max(0.0f, footer.height - 18)};
 }
 
+const std::vector<KeyboardKey> quick_keys{
+    KEY_ONE, KEY_TWO, KEY_THREE, KEY_FOUR, KEY_FIVE, KEY_SIX,
+    KEY_SEVEN, KEY_EIGHT, KEY_NINE, KEY_ZERO, KEY_Q, KEY_E
+};
+
 struct Demo {
     Storage chest, bag;
-    QuickAccess quick{5, [this](const std::string& key, const Context&) -> Storage* {
+    QuickAccess quick{quick_keys.size(), [this](const std::string& key, const Context&) -> Storage* {
         if (key == "chest") return &chest;
         if (key == "backpack") return &bag;
         return nullptr;
@@ -107,8 +112,13 @@ struct Demo {
         view.set_quick_bar({&quick, 68, [](const Item& item, const QuickAccessBinding&, const Context&) {
             return gui::Cell{item.item_data_value("name")->as<std::string>(),
                              item.item_data_value("png")->as<std::string>()};
-        }, table.action_label, {}});
-        if (smoke) quick.bind(0, {{"chest", chest.items().front().id()}, "drink"});
+        }, table.action_label, std::vector<std::string>{"1", "2", "3", "4", "5", "6",
+                                                        "7", "8", "9", "0", "Q", "E"}});
+        if (smoke) {
+            const auto potion = chest.items().front().id();
+            quick.bind(0, {{"chest", potion}, "drink"});
+            quick.bind(11, {{"chest", potion}, "inspect"});
+        }
         view.set_shared_footer_height(54);
         renderer.set_custom_drawer([this](std::optional<std::size_t> panel, gui::Rect area) {
             if (panel) {
@@ -134,7 +144,7 @@ struct Demo {
         });
     }
     void tick() {
-        auto input = gui::RaylibRenderer::poll_input();
+        auto input = gui::RaylibRenderer::poll_input(quick_keys);
         if (smoke) {
             input = {};
             input.mouse = {100, 211.0f + static_cast<float>(frames) * 44.0f};
@@ -187,7 +197,7 @@ struct Demo {
         DrawText("STORAGE / EXPLORER", 24, 24, 28, {230, 237, 244, 255});
         DrawText("Two storages. Your data, presentation and actions.", 24, 66, 18, {151, 168, 188, 255});
         renderer.draw(frame, input.mouse);
-        DrawText("Drag to slot: assign  /  1-5: use slot  /  Right-click: actions  /  Ctrl or Shift: select", 24,
+        DrawText("Drag to slot: assign  /  1-0, Q, E: use slot  /  Right-click: actions  /  Ctrl or Shift: select", 24,
                  GetScreenHeight() - 32, 16, {151, 168, 188, 255});
         EndDrawing();
         ++frames;

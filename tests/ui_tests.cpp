@@ -415,13 +415,17 @@ void quick_access() {
             [](Storage& s, ItemId i, const Context&) { s.set_entry_property(i, "lit", true); }});
         return actions;
     });
-    QuickAccess model(2, [&](const std::string& key, const Context&) {
+    QuickAccess model(12, [&](const std::string& key, const Context&) {
         return key == "source" ? &source : nullptr;
     });
     gui::View view;
     view.set_panels({{&source, "Source", {}, 0, "source"}, {&other, "Other", {}}});
     view.set_shared_footer_height(24);
-    view.set_quick_bar({&model});
+    gui::QuickBarConfig quick;
+    quick.access = &model;
+    quick.key_labels = std::vector<std::string>{"1", "2", "3", "4", "5", "6",
+                                                "7", "8", "9", "0", "Q", "E"};
+    view.set_quick_bar(std::move(quick));
     const gui::Rect bounds{0, 0, 800, 420};
 
     auto drop_on_slot = [&](std::size_t row, std::size_t slot) {
@@ -481,13 +485,21 @@ void quick_access() {
     click(first_slot, true);
     choose("");
     check(!model.binding(0), "Slot can be cleared through its menu");
-    drop_on_slot(1, 1);
-    check(model.binding(1) && model.binding(1)->target.item == single.id() && !view.frame().menu,
-          "One available action binds immediately");
+    drop_on_slot(1, 11);
+    check(model.binding(11) && model.binding(11)->target.item == single.id() && !view.frame().menu,
+          "One available action binds immediately in a slot beyond the first ten");
+    const auto& slots = view.frame().quick_bar->slots;
+    check(slots.size() == 12 && slots.back().bounds.y > slots.front().bounds.y &&
+          slots.back().key_label == "E", "Large bars wrap and preserve custom labels");
     view.set_panels({});
     view.update(bounds, gui::Input{});
-    check(view.frame().quick_bar && view.frame().panels.empty() && model.binding(1),
+    check(view.frame().quick_bar && view.frame().panels.empty() && model.binding(11),
           "Quick bar works without any table panels and retains game-owned bindings");
+    keys.quick_slots_pressed = {11};
+    view.update(bounds, keys);
+    check(view.last_quick_actions().size() == 1 && view.last_quick_actions().front().slot == 11 &&
+          source.item(single.id())->entry_property("equipped").has_value(),
+          "A shortcut can activate a slot after the first ten");
 }
 }
 int main() {

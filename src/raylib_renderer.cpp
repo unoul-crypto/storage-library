@@ -81,6 +81,11 @@ void RaylibRenderer::cell(const Cell& content, Rect bounds, Rect clip, Color col
     EndScissorMode();
 }
 Input RaylibRenderer::poll_input() {
+    static const std::vector<KeyboardKey> keys{KEY_ONE, KEY_TWO, KEY_THREE, KEY_FOUR, KEY_FIVE,
+                                               KEY_SIX, KEY_SEVEN, KEY_EIGHT, KEY_NINE, KEY_ZERO};
+    return poll_input(keys);
+}
+Input RaylibRenderer::poll_input(const std::vector<KeyboardKey>& quick_slot_keys) {
     const auto mouse = GetMousePosition();
     const auto wheel = GetMouseWheelMoveV();
     Input input{{mouse.x, mouse.y}, wheel.y, wheel.x, GetFrameTime(),
@@ -90,10 +95,10 @@ Input RaylibRenderer::poll_input() {
                 IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT),
                 IsMouseButtonReleased(MOUSE_BUTTON_LEFT), IsKeyPressed(KEY_ENTER), {}};
     if (!input.ctrl) {
-        constexpr int keys[] = {KEY_ONE, KEY_TWO, KEY_THREE, KEY_FOUR, KEY_FIVE,
-                                KEY_SIX, KEY_SEVEN, KEY_EIGHT, KEY_NINE, KEY_ZERO};
-        for (std::size_t i = 0; i < sizeof(keys) / sizeof(*keys); ++i)
-            if (IsKeyPressed(keys[i])) input.quick_slots_pressed.push_back(i);
+        for (std::size_t i = 0; i < quick_slot_keys.size(); ++i) {
+            const auto key = quick_slot_keys[i];
+            if (key != KEY_NULL && IsKeyPressed(key)) input.quick_slots_pressed.push_back(i);
+        }
     }
     return input;
 }

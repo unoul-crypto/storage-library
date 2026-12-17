@@ -22,13 +22,21 @@ void View::layout_quick_bar(Rect bounds, const Context& context) {
     frame_.quick_bar.reset();
     if (!quick_bar_.access || quick_bar_.access->size() == 0) return;
     const auto& model = *quick_bar_.access;
-    const float height = std::min(bounds.height, quick_bar_.height);
+    const auto columns = static_cast<std::size_t>(std::clamp(
+        std::floor(static_cast<double>(bounds.width) / quick_bar_.minimum_slot_width),
+        1.0, static_cast<double>(model.size())));
+    const auto rows = 1 + (model.size() - 1) / columns;
+    const float height = std::min(bounds.height, quick_bar_.height * static_cast<float>(rows));
+    const float row_height = height / static_cast<float>(rows);
     QuickBarFrame bar{{bounds.x, bounds.y + bounds.height - height, bounds.width, height}, {}};
-    const float width = std::min(190.0f, bounds.width / static_cast<float>(model.size()));
-    const float x = bounds.x + (bounds.width - width * static_cast<float>(model.size())) / 2;
+    const float max_width = std::max(190.0f, quick_bar_.minimum_slot_width);
+    const float width = std::min(max_width, bounds.width / static_cast<float>(columns));
+    const float x = bounds.x + (bounds.width - width * static_cast<float>(columns)) / 2;
+    bar.slots.reserve(model.size());
     for (std::size_t i = 0; i < model.size(); ++i) {
         QuickSlotFrame slot;
-        slot.bounds = {x + width * static_cast<float>(i), bar.bounds.y, width, height};
+        slot.bounds = {x + width * static_cast<float>(i % columns),
+                       bar.bounds.y + row_height * static_cast<float>(i / columns), width, row_height};
         slot.key_label = shortcut_label(quick_bar_, i);
         slot.binding = model.binding(i);
         if (slot.binding) {

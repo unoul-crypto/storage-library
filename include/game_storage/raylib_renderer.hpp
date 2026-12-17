@@ -31,6 +31,8 @@ public:
     void clear_images(); // Clears owned PNG cache; also allows retrying failed paths.
     void draw(const Frame& frame, Point mouse);
     static Input poll_input();
+    // Each entry replaces the shortcut for that zero-based slot. KEY_NULL skips it.
+    static Input poll_input(const std::vector<KeyboardKey>& quick_slot_keys);
 
 private:
     Theme theme_;

@@ -40,10 +40,11 @@ struct Panel {
 };
 struct QuickBarConfig {
     QuickAccess* access = nullptr; // Game-owned, must outlive the view.
-    float height = 68;
+    float height = 68; // Preferred height per row.
     std::function<Cell(const Item&, const QuickAccessBinding&, const Context&)> item_content;
     std::function<std::string(const ActionInfo&, const Context&)> action_label;
     std::optional<std::vector<std::string>> key_labels; // Defaults to 1 through 9 and 0.
+    float minimum_slot_width = 120; // Wrap into another row when this width no longer fits.
 };
 struct Metrics {
     float title_height = 40, header_height = 32, row_height = 44;
