@@ -50,6 +50,9 @@ struct Demo {
             bag.add(Item(Parameters{{"name", "Moonstone"}, {"kind", "Gemstone"},
                                     {"value", 24 + i}, {"png", "assets/gem.png"}},
                          Parameters{{"quantity", 1}}));
+        for (int quantity : {1, 3})
+            bag.add(Item({{"name", "Health potion"}, {"kind", "Consumable"}, {"value", 10},
+                          {"png", "assets/potion.png"}}, {{"quantity", quantity}}));
         auto provider = [this](const Item& item, const Storage&, const Context&) {
             std::vector<Action> actions{
                 {{"inspect", true, {}}, [](Storage& storage, ItemId id, const Context&) {
@@ -109,11 +112,25 @@ struct Demo {
         };
         view.set_panels({{&chest, "01 / CHEST", table, 55, "chest"},
                          {&bag, "02 / BACKPACK", table, 55, "backpack"}});
-        view.set_quick_bar({&quick, 68, [](const Item& item, const QuickAccessBinding&, const Context&) {
+        quick.set_rule("health_potion", [](const Item& item, const Storage&, const Context&) {
+            return item.item_data_value("name") == std::optional<Value>{"Health potion"};
+        });
+        quick.bind(10, QuickAccessBinding::by_rule("backpack", "health_potion", "drink"));
+        gui::QuickBarConfig quick_bar;
+        quick_bar.access = &quick;
+        quick_bar.item_content = [](const Item& item, const QuickAccessBinding&, const Context&) {
             return gui::Cell{item.item_data_value("name")->as<std::string>(),
                              item.item_data_value("png")->as<std::string>()};
-        }, table.action_label, std::vector<std::string>{"1", "2", "3", "4", "5", "6",
-                                                        "7", "8", "9", "0", "Q", "E"}});
+        };
+        quick_bar.action_label = table.action_label;
+        quick_bar.key_labels = std::vector<std::string>{"1", "2", "3", "4", "5", "6",
+                                                        "7", "8", "9", "0", "Q", "E"};
+        quick_bar.drop_rule = [this](const Item& item, const Storage& storage, const Context&) -> std::string {
+            if (&storage == &bag && item.item_data_value("name") == std::optional<Value>{"Health potion"})
+                return "health_potion";
+            return {};
+        };
+        view.set_quick_bar(std::move(quick_bar));
         if (smoke) {
             const auto potion = chest.items().front().id();
             quick.bind(0, {{"chest", potion}, "drink"});

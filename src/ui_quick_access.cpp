@@ -67,7 +67,7 @@ void View::layout_quick_menu(Rect bounds, const Context& context) {
     frame_.menu.reset();
     if (!quick_menu_) return;
     const auto& menu = *quick_menu_;
-    const auto list = quick_bar_.access->choices(menu.target, context);
+    const auto list = quick_bar_.access->binding_choices(menu.binding, context);
     std::vector<MenuEntry> entries;
     for (const auto& action : list.actions)
         entries.push_back({{}, action, action_label(quick_bar_, action, context)});
@@ -80,19 +80,30 @@ void View::assign_quick_slot(std::size_t slot, const ItemDrag& drag, Point ancho
     QuickAccessTarget target{panel.storage_key, drag.items.front()};
     auto& model = *quick_bar_.access;
     if (model.resolve(target, context) != panel.storage) return;
-    const auto list = model.choices(target, context);
+    QuickAccessBinding binding{target, {}};
+    const auto item = panel.storage->item(target.item);
+    if (!item) return;
+    if (quick_bar_.drop_rule) {
+        auto rule_id = quick_bar_.drop_rule(*item, *panel.storage, context);
+        if (!rule_id.empty())
+            binding = QuickAccessBinding::by_rule(target.storage_key, std::move(rule_id), {});
+    }
+    const auto list = model.binding_choices(binding, context);
     const ActionInfo* only_enabled = nullptr;
     for (const auto& action : list.actions) {
         if (!action.enabled) continue;
         if (only_enabled) {
-            quick_menu_ = QuickMenu{slot, std::move(target), false};
+            quick_menu_ = QuickMenu{slot, std::move(binding), false};
             menu_anchor_ = anchor;
             menu_offset_ = 0;
             return;
         }
         only_enabled = &action;
     }
-    if (only_enabled) model.bind(slot, {std::move(target), only_enabled->id}, context);
+    if (only_enabled) {
+        binding.action_id = only_enabled->id;
+        model.bind(slot, std::move(binding), context);
+    }
 }
 
 void View::activate_quick_slot(std::size_t slot, const Context& context) {
@@ -125,7 +136,11 @@ bool View::handle_quick_input(Rect bounds, const Input& input, const Context& co
                 if (!entry.bounds.contains(input.mouse) || !entry.action.enabled) continue;
                 const auto& edit = *quick_menu_;
                 if (entry.clears_slot) model.clear(edit.slot);
-                else if (!model.bind(edit.slot, {edit.target, entry.action.id}, context)) break;
+                else {
+                    auto binding = edit.binding;
+                    binding.action_id = entry.action.id;
+                    if (!model.bind(edit.slot, std::move(binding), context)) break;
+                }
                 quick_menu_.reset();
                 break;
             }
@@ -142,7 +157,7 @@ bool View::handle_quick_input(Rect bounds, const Input& input, const Context& co
     const auto slot = hit_quick_slot(input.mouse);
     if (slot && input.right_pressed) {
         if (const auto binding = model.binding(*slot)) {
-            quick_menu_ = QuickMenu{*slot, binding->target, true};
+            quick_menu_ = QuickMenu{*slot, *binding, true};
             menu_anchor_ = input.mouse;
             menu_offset_ = 0;
             layout_quick_menu(bounds, context);

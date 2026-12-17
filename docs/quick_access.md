@@ -5,7 +5,7 @@ storage action providers. It requires only the core and can be used without the
 table or raylib.
 
 ```cmake
-find_package(game_storage 0.16 CONFIG REQUIRED COMPONENTS quick_access)
+find_package(game_storage 0.17 CONFIG REQUIRED COMPONENTS quick_access)
 target_link_libraries(my_game PRIVATE game_storage::quick_access)
 ```
 
@@ -32,7 +32,7 @@ An optional filter controls which actions the quick bar can use. Providers,
 resolvers, and filters may be called repeatedly, so keep catalog and permission
 checks free of side effects. Keep resolved storages alive for the call.
 
-Each slot stores the storage key, item ID, and action ID. Two slots can refer
+An item binding stores the storage key, item ID, and action ID. Two slots can refer
 to the same item with different actions. `inspect` reports current availability.
 `activate` rechecks access and calls `Storage::execute_action` when allowed.
 An unavailable action or item leaves the binding in place. Save the fields from
@@ -42,6 +42,31 @@ The storage JSON contains storage data. Save the quick bar separately.
 Splitting a stack leaves the slot with the original ID. For a merge or full
 transfer, the game can call `remap(old_target, surviving_target)` after success.
 Remapping keeps the action ID and rechecks it against the current item on use.
+
+## Rule bindings
+
+Register a matcher under a stable rule ID. For example, a slot can use any medkit
+in the backpack:
+
+```cpp
+bar.set_rule("medkit", [](const Item& item, const Storage&, const Context&) {
+    return item.item_data_value("type") == std::optional<Value>{"medkit"};
+});
+bar.restore(0, QuickAccessBinding::by_rule("backpack", "medkit", "use"));
+```
+
+The storage resolver still controls access. Each activation looks up the current
+items in insertion order and uses the first match whose assigned action has an
+enabled handler and passes the quick access filter. The game defines what the
+action does, including reducing or removing a stack. Once a stack is gone, the
+same slot uses the next eligible stack. When stock returns, the slot becomes
+available again.
+
+A rule binding saves the storage key, rule ID, and action ID. Its item ID is zero.
+The game registers the matcher code, and can restore bindings before the rule or
+items are available. Use `bind` to validate a new assignment against current
+items, or `restore` to set the assignment even when the backpack is empty.
+Rules keep their storage key when concrete bindings are remapped after transfers.
 
 ## Built-in bar
 
@@ -67,6 +92,10 @@ view.set_quick_bar(std::move(quick));
 - Click a slot or press its shortcut to run the assigned action. A right click
   opens a menu to change the action or clear the slot. The current binding
   survives temporary loss of the item or action.
+- Set `QuickBarConfig::drop_rule` to return a registered rule ID for a dragged
+  item. The rule searches the storage the item came from. Return an empty string
+  to bind the individual item. A rule slot's action menu offers actions from
+  matching items and keeps the rule when the player chooses a different action.
 - Set the slot count in the `QuickAccess` constructor. The bar wraps into
   additional rows to fit the available width. Use `QuickBarConfig::minimum_slot_width`
   and `height` to control the preferred slot width and row height.
@@ -91,4 +120,5 @@ view.set_quick_bar(std::move(quick));
 auto input = game_storage::ui::RaylibRenderer::poll_input(keys);
 ```
 
-See the two-storage demo for drag assignment and remapping on transfers.
+In the two-storage demo, Q starts bound to any health potion in the backpack.
+The backpack has two stacks so you can use the same shortcut after one runs out.

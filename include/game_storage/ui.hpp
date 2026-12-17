@@ -45,6 +45,8 @@ struct QuickBarConfig {
     std::function<std::string(const ActionInfo&, const Context&)> action_label;
     std::optional<std::vector<std::string>> key_labels; // Defaults to 1 through 9 and 0.
     float minimum_slot_width = 120; // Wrap into another row when this width no longer fits.
+    // Optional rule ID for a dropped item. Return an empty string for a concrete binding.
+    std::function<std::string(const Item&, const Storage&, const Context&)> drop_rule;
 };
 struct Metrics {
     float title_height = 40, header_height = 32, row_height = 44;
@@ -145,7 +147,7 @@ private:
     struct Drag { std::size_t panel; bool horizontal; float offset; };
     struct ItemDrag { std::size_t panel; Point origin; std::vector<ItemId> items; bool active = false; };
     struct PendingQuantity { DropEvent drop; Quantity value, maximum, step; bool sliding = false; };
-    struct QuickMenu { std::size_t slot; QuickAccessTarget target; bool can_clear; };
+    struct QuickMenu { std::size_t slot; QuickAccessBinding binding; bool can_clear; };
     Metrics metrics_;
     float shared_footer_height_ = 0;
     std::vector<Panel> panels_;

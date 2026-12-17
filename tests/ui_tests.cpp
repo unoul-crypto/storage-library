@@ -425,6 +425,12 @@ void quick_access() {
     quick.access = &model;
     quick.key_labels = std::vector<std::string>{"1", "2", "3", "4", "5", "6",
                                                 "7", "8", "9", "0", "Q", "E"};
+    model.set_rule("single", [id = single.id()](const Item& current, const Storage&, const Context&) {
+        return current.id() == id;
+    });
+    quick.drop_rule = [id = single.id()](const Item& current, const Storage&, const Context&) {
+        return current.id() == id ? std::string("single") : std::string{};
+    };
     view.set_quick_bar(std::move(quick));
     const gui::Rect bounds{0, 0, 800, 420};
 
@@ -486,8 +492,12 @@ void quick_access() {
     choose("");
     check(!model.binding(0), "Slot can be cleared through its menu");
     drop_on_slot(1, 11);
-    check(model.binding(11) && model.binding(11)->target.item == single.id() && !view.frame().menu,
-          "One available action binds immediately in a slot beyond the first ten");
+    check(model.binding(11) && model.binding(11)->rule_id == "single" &&
+          model.binding(11)->target.item == 0 && !view.frame().menu,
+          "One available action binds a rule immediately in a slot beyond the first ten");
+    click(center(view.frame().quick_bar->slots[11].bounds), true);
+    choose("equip");
+    check(model.binding(11)->rule_id == "single", "Editing the action preserves the rule");
     const auto& slots = view.frame().quick_bar->slots;
     check(slots.size() == 12 && slots.back().bounds.y > slots.front().bounds.y &&
           slots.back().key_label == "E", "Large bars wrap and preserve custom labels");
